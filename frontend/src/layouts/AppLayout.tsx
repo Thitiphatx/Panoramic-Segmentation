@@ -1,27 +1,26 @@
 import type React from 'react'
+import { useCallback } from 'react'
 import { Bell, Sparkles } from 'lucide-react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import AppSidebar from './AppSidebar'
 import type { IAppLayoutProps } from './interface'
+import JobQueueSection from '@/pages/home/sections/JobQueueSection'
 
 const AppLayout: React.FC<IAppLayoutProps> = ({ children }) => {
   const location = useLocation()
   const isDetailPage = location.pathname.startsWith('/sequences/')
+  const handleJobFinished = useCallback(() => {
+    window.dispatchEvent(new CustomEvent('segmentation-job-finished'))
+  }, [])
 
   return (
     <TooltipProvider>
-      <SidebarProvider>
-        <AppSidebar />
-        <SidebarInset>
           <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur sm:px-8">
             <div className="flex items-center gap-3">
-              <SidebarTrigger className="-ml-1 text-slate-600 hover:bg-slate-100" />
               <Separator className="h-4" orientation="vertical" />
               <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
                 <span className="text-slate-400">Workspace</span>
@@ -51,8 +50,7 @@ const AppLayout: React.FC<IAppLayoutProps> = ({ children }) => {
           <div className="flex-1 bg-[#f5f7fb]">
             {children ?? <Outlet />}
           </div>
-        </SidebarInset>
-      </SidebarProvider>
+          <JobQueueSection onJobFinished={handleJobFinished} />
     </TooltipProvider>
   )
 }

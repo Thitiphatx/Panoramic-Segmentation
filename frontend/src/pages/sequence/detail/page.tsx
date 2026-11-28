@@ -1,17 +1,15 @@
 import type React from 'react'
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import FrameGridSection from './sections/FrameGridSection'
 import FrameViewerSection from './sections/FrameViewerSection'
 import SequenceMetadataSection from './sections/SequenceMetadataSection'
-import type { IFrameRecord } from './interface'
 import { apiClient } from '@/lib/api-client'
 import type { ApiResponse } from '@/types/response'
-import type { ISequenceFrameRecord } from '@/types/frame'
-import type { ISequenceRecord, SequenceStatus } from '@/types/sequence'
+import type { IFrame, ISequence } from '@/pages/home/interface'
 import { getResourceUrl } from '@/lib/resource-url'
-import { formatDuration } from '@/utils/formatter'
+import type { ResourceStatus } from '@/types/resource'
 
 const FRAME_PAGE_SIZE = 48
 const PLAYBACK_INTERVAL_MS = 100
@@ -21,48 +19,21 @@ const SequenceDetailPage: React.FC = () => {
   const [selectedFrameIndex, setSelectedFrameIndex] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
   const [framePage, setFramePage] = useState(1)
-  const [frames, setFrames] = useState<IFrameRecord[]>([])
+  const [frames, setFrames] = useState<IFrame[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
-  const [sequenceStatus, setSequenceStatus] = useState<SequenceStatus>('Ready')
-  const [sequenceRecord, setSequenceRecord] = useState<ISequenceRecord | null>(null)
-
-  const sequence = useMemo(() => {
-    if (!sequenceRecord) {
-      return undefined
-    }
-    return {
-      id: sequenceRecord.id,
-      date: sequenceRecord.metadata_.date || '—',
-      frames: sequenceRecord.metadata_.frame ?? frames.length,
-      duration: formatDuration(sequenceRecord.metadata_.duration ?? 0),
-      storage: '—',
-      status: sequenceStatus,
-      camera: '—',
-      weather: '—',
-      scene: 'city' as const,
-    }
-  }, [frames.length, sequenceRecord, sequenceStatus])
+  const [sequenceStatus, setSequenceStatus] = useState<ResourceStatus>('Not Segmented')
+  const [sequence, setSequence] = useState<ISequence | null>(null)
+  const imagePreloads = useRef(new Map<string, Promise<void>>())
 
   const fetchFrames = useCallback(() => {
     setFetchError(null)
     apiClient
-      .get<ApiResponse<ISequenceFrameRecord[]>>(`/sequence/${encodeURIComponent(sequenceId)}`)
+      .get<ApiResponse<IFrame[]>>(`/sequence/${encodeURIComponent(sequenceId)}`)
       .then(({ data }) => {
         if (data.success) {
           const sequenceFrames = [...data.data]
             .sort((firstFrame, secondFrame) => firstFrame.id.localeCompare(secondFrame.id))
-            .map((frame, frameIndex) => ({
-            frameIndex,
-            frameId: frame.id,
-            status: frame.metadata_.status?.toLowerCase() === 'processing' ? 'processing' as const : frame.metadata_.path?.segmented ? 'segmented' as const : 'unsegmented' as const,
-            apiStatus: frame.metadata_.status,
-            date: frame.metadata_.date,
-            timestamp: frame.metadata_.date ?? '—',
-            gps: frame.metadata_.gps,
-            rawImageUrl: getResourceUrl(frame.metadata_.path?.raw),
-            segmentedImageUrl: frame.metadata_.path?.segmented ? getResourceUrl(frame.metadata_.path.segmented) : undefined,
-            }))
           setFrames(sequenceFrames)
           setSelectedFrameIndex(0)
           setFramePage(1)
@@ -76,11 +47,17 @@ const SequenceDetailPage: React.FC = () => {
 
   const fetchSequenceMetadata = useCallback(async () => {
     try {
-      const { data } = await apiClient.get<ApiResponse<ISequenceRecord[]>>('/sequence')
+      const { data } = await apiClient.get<ApiResponse<ISequence[]>>('/sequence')
       if (data.success) {
         const currentSequence = data.data.find((item) => item.id === sequenceId)
         if (currentSequence) {
-          setSequenceRecord(currentSequence)
+          setSequence({
+            ...currentSequence,
+            metadata_: {
+              ...currentSequence.metadata_,
+              status: currentSequence.metadata_.status ?? 'Not Segmented',
+            },
+          })
         }
         if (currentSequence?.metadata_.status) {
           setSequenceStatus(currentSequence.metadata_.status)
@@ -90,6 +67,16 @@ const SequenceDetailPage: React.FC = () => {
       return
     }
   }, [sequenceId])
+
+  const handleSegmentSubmitted = useCallback(() => {
+    setSequenceStatus('Processing')
+    setSequence((currentSequence) => currentSequence
+      ? {
+        ...currentSequence,
+        metadata_: { ...currentSequence.metadata_, status: 'Processing' },
+      }
+      : currentSequence)
+  }, [])
 
   useEffect(() => {
     void Promise.resolve().then(fetchFrames)
@@ -116,7 +103,7 @@ const SequenceDetailPage: React.FC = () => {
   }, [fetchFrames])
 
   const selectedFrame = useMemo(
-    () => frames.find((frame) => frame.frameIndex === selectedFrameIndex) ?? frames[0],
+    () => frames[selectedFrameIndex],
     [frames, selectedFrameIndex],
   )
 
@@ -136,6 +123,29 @@ const SequenceDetailPage: React.FC = () => {
     setFramePage(Math.floor(nextFrameIndex / FRAME_PAGE_SIZE) + 1)
   }, [frames.length, selectedFrameIndex])
 
+  const preloadImage = useCallback((imageUrl: string) => {
+    if (!imageUrl) {
+      return Promise.resolve()
+    }
+
+    const existingPreload = imagePreloads.current.get(imageUrl)
+    if (existingPreload) {
+      return existingPreload
+    }
+
+    const image = new Image()
+    image.decoding = 'async'
+    const preload = new Promise<void>((resolve) => {
+      image.onload = () => {
+        void image.decode().catch(() => undefined).then(() => resolve())
+      }
+      image.onerror = () => resolve()
+      image.src = imageUrl
+    })
+    imagePreloads.current.set(imageUrl, preload)
+    return preload
+  }, [])
+
   const handleTogglePlayback = useCallback(() => {
     setIsPlaying((currentlyPlaying) => !currentlyPlaying)
   }, [])
@@ -145,9 +155,41 @@ const SequenceDetailPage: React.FC = () => {
       return
     }
 
-    const intervalId = window.setInterval(advanceFrame, PLAYBACK_INTERVAL_MS)
-    return () => window.clearInterval(intervalId)
-  }, [advanceFrame, frames.length, isPlaying])
+    let isCurrentFrame = true
+    let timeoutId: number | undefined
+    const nextFrame = frames[(selectedFrameIndex + 1) % frames.length]
+
+    void preloadImage(getResourceUrl(nextFrame.metadata_.path?.raw)).then(() => {
+      if (isCurrentFrame) {
+        timeoutId = window.setTimeout(advanceFrame, PLAYBACK_INTERVAL_MS)
+      }
+    })
+
+    return () => {
+      isCurrentFrame = false
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId)
+      }
+    }
+  }, [advanceFrame, frames, isPlaying, preloadImage, selectedFrameIndex])
+
+  useEffect(() => {
+    if (!isPlaying || frames.length < 2) {
+      return
+    }
+
+    const upcomingFrames = Array.from({ length: 4 }, (_, offset) => frames[(selectedFrameIndex + offset + 1) % frames.length])
+    upcomingFrames.forEach((frame) => {
+      const rawImageUrl = getResourceUrl(frame.metadata_.path?.raw)
+      const segmentedImageUrl = getResourceUrl(frame.metadata_.path?.segmented)
+      if (rawImageUrl) {
+        void preloadImage(rawImageUrl)
+      }
+      if (segmentedImageUrl) {
+        void preloadImage(segmentedImageUrl)
+      }
+    })
+  }, [frames, isPlaying, preloadImage, selectedFrameIndex])
 
   const handleSelectFrame = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     const frameIndex = Number(event.currentTarget.dataset.frameIndex)
@@ -181,9 +223,10 @@ const SequenceDetailPage: React.FC = () => {
         </section>
       ) : sequence && selectedFrame ? (
         <>
-          <SequenceMetadataSection sequence={sequence} />
+          <SequenceMetadataSection onSegmentSubmitted={handleSegmentSubmitted} sequence={sequence} />
           <FrameViewerSection
             frame={selectedFrame}
+            frameIndex={selectedFrameIndex}
             isPlaying={isPlaying}
             onTogglePlayback={handleTogglePlayback}
             sequence={sequence}
@@ -193,8 +236,7 @@ const SequenceDetailPage: React.FC = () => {
             frames={currentPageFrames}
             onPageChange={handlePageChange}
             onSelectFrame={handleSelectFrame}
-            scene={sequence.scene ?? 'city'}
-            selectedFrameIndex={selectedFrame.frameIndex}
+            selectedFrameIndex={selectedFrameIndex}
             totalFrameCount={frames.length}
             totalPageCount={totalPageCount}
           />

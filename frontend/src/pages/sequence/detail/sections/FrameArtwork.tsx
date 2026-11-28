@@ -7,9 +7,8 @@ const rawSkyColors = {
   sunset: '#d5ad86',
 }
 
-const FrameArtwork: React.FC<IFrameArtworkProps> = ({ scene, frameNumber, imageUrl, segmentedImageUrl, segmentationOpacity }) => {
+const FrameArtwork: React.FC<IFrameArtworkProps> = ({ scene = 'city', frameNumber, imageUrl, segmentedImageUrl, segmentationOpacity }) => {
   const horizonOffset = frameNumber % 7
-
   return (
     <>
       {imageUrl ? (

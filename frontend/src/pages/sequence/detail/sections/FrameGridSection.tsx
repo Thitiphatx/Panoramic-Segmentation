@@ -1,13 +1,15 @@
 import type React from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import FrameArtwork from './FrameArtwork'
 import type { IFrameGridSectionProps } from '../interface'
-import StatusLegend from './StatusLegend'
+import { getResourceUrl } from '@/lib/resource-url'
+
+const FRAME_PAGE_SIZE = 48
 
 const FrameGridSection: React.FC<IFrameGridSectionProps> = ({
   frames,
-  scene,
   totalFrameCount,
   currentPage,
   totalPageCount,
@@ -15,8 +17,8 @@ const FrameGridSection: React.FC<IFrameGridSectionProps> = ({
   onSelectFrame,
   onPageChange
 }) => {
-  const firstFrameNumber = frames[0]?.frameIndex ?? 0
-  const lastFrameNumber = frames.at(-1)?.frameIndex ?? -1
+  const firstFrameNumber = (currentPage - 1) * FRAME_PAGE_SIZE
+  const lastFrameNumber = firstFrameNumber + frames.length - 1
 
   return (
     <section aria-labelledby="frame-grid-heading" className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.025)]">
@@ -29,41 +31,41 @@ const FrameGridSection: React.FC<IFrameGridSectionProps> = ({
           <p className="mt-1 text-xs text-slate-400">Select a frame to inspect it in the full frame view</p>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[10px] text-slate-500">
-          <StatusLegend color="bg-slate-300" label="Not segmented" />
-          <StatusLegend color="bg-emerald-500" label="Segmented" />
-          <StatusLegend color="bg-amber-400" label="Processing" />
+          <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-slate-300" /> Not Segmented</span>
+          <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-emerald-500" /> Segmented</span>
+          <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-amber-400" /> Processing</span>
           <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm border-2 border-blue-600" /> Selected</span>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:p-5 md:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-8">
-        {frames.map((frame) => {
-          const isSelected = frame.frameIndex === selectedFrameIndex
-          const isProcessing = frame.status === 'processing'
+        {frames.map((frame, frameOffset) => {
+          const frameIndex = firstFrameNumber + frameOffset
+          const frameStatus = frame.metadata_.path?.segmented ? 'Segmented' : frame.metadata_.status ?? 'Not Segmented'
+          const isSelected = frameIndex === selectedFrameIndex
 
           return (
             <button
-              aria-label={`Select frame ${frame.frameId}, ${frame.status}`}
+              aria-label={`Select frame ${frame.id}, ${frameStatus}`}
               aria-pressed={isSelected}
               className={`group cursor-pointer overflow-hidden rounded-xl border-2 bg-white text-left transition hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${isSelected ? 'border-blue-600 ring-2 ring-blue-100' : 'border-transparent'}`}
-              data-frame-index={frame.frameIndex}
-              key={frame.frameIndex}
+              data-frame-index={frameIndex}
+              key={frame.id}
               onClick={onSelectFrame}
               type="button"
             >
               <div className="relative aspect-[4/3] overflow-hidden bg-slate-200">
                 <FrameArtwork
-                  frameNumber={frame.frameIndex}
-                  imageUrl={frame.rawImageUrl}
-                  scene={scene}
+                  frameNumber={frameIndex}
+                  imageUrl={getResourceUrl(frame.metadata_.path?.raw)}
                   segmentationOpacity={0}
                 />
-                {isProcessing && <div className="absolute inset-0 bg-amber-300/55" />}
-                {isProcessing && <span className="absolute left-1.5 top-1.5 rounded bg-amber-400 px-1.5 py-1 text-[9px] font-semibold text-amber-950">Processing</span>}
+                {frameStatus === 'Processing' && <div className="absolute inset-0 bg-amber-300/55" />}
+                {frameStatus === 'Processing' && <Badge className="absolute left-1.5 top-1.5 border-0 bg-amber-400 px-1.5 py-1 text-[9px] font-semibold text-amber-950" variant="secondary">Processing</Badge>}
               </div>
               <div className="flex items-center justify-between gap-1 px-2 py-2">
-                <span className={`truncate text-[10px] font-medium ${isSelected ? 'text-blue-700' : 'text-slate-600'}`}>{frame.frameId}</span>
-                <span aria-label={frame.status} className={`size-1.5 shrink-0 rounded-full ${frame.status === 'unsegmented' ? 'bg-slate-300' : isProcessing ? 'bg-amber-400' : 'bg-emerald-500'}`} />
+                <span className={`truncate text-[10px] font-medium ${isSelected ? 'text-blue-700' : 'text-slate-600'}`}>{frame.id}</span>
+                <span aria-label={frameStatus} className={`size-1.5 shrink-0 rounded-full ${frameStatus === 'Not Segmented' ? 'bg-slate-300' : frameStatus === 'Processing' ? 'bg-amber-400' : 'bg-emerald-500'}`} />
               </div>
             </button>
           )
@@ -106,3 +108,4 @@ const FrameGridSection: React.FC<IFrameGridSectionProps> = ({
 
 
 export default FrameGridSection
+

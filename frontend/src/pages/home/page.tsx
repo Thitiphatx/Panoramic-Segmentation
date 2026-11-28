@@ -1,19 +1,16 @@
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import JobQueueSection from './sections/JobQueueSection'
 import SequenceOverviewSection from './sections/SequenceOverviewSection'
 import SequenceTableSection from './sections/SequenceTableSection'
-import type { IStorageSyncStatus, SequenceFilter } from './interface'
-import type { ISequenceItem, ISequenceRecord } from '@/types/sequence'
+import type { ISequence, IStorageSyncStatus, SequenceFilter } from './interface'
 import { apiClient } from '@/lib/api-client'
 import type { ApiResponse } from '@/types/response'
-import { getResourceUrl } from '@/lib/resource-url'
 
 const HomePage: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [searchTerm, setSearchTerm] = useState('')
   const [activeFilter, setActiveFilter] = useState<SequenceFilter>('All sequences')
-  const [sequences, setSequences] = useState<ISequenceItem[]>([])
+  const [sequences, setSequences] = useState<ISequence[]>([])
   const [storageSyncStatus, setStorageSyncStatus] = useState<IStorageSyncStatus | null>(null)
   const [activeStorageSyncId, setActiveStorageSyncId] = useState<string | null>(null)
   const isPollingStorageSync = useRef(false)
@@ -25,8 +22,8 @@ const HomePage: React.FC = () => {
       const isSearchMatch = sequence.id.toLowerCase().includes(normalizedSearchTerm)
       const isFilterMatch =
         activeFilter === 'All sequences' ||
-        (activeFilter === 'Available' && sequence.status === 'Ready') ||
-        (activeFilter === 'Processing' && sequence.status === 'Processing')
+        (activeFilter === 'Available' && sequence.metadata_.status === 'Not Segmented') ||
+        (activeFilter === 'Processing' && sequence.metadata_.status === 'Processing')
 
       return isSearchMatch && isFilterMatch
     })
@@ -34,15 +31,16 @@ const HomePage: React.FC = () => {
 
   const fetchSequences = useCallback(() => {
     apiClient
-      .get<ApiResponse<ISequenceRecord[]>>('/sequence')
+      .get<ApiResponse<ISequence[]>>('/sequence')
       .then(({ data }) => {
         if (data.success) {
-          const sequenceItems = data.data.map(({ id, metadata_ }) => ({
-            id,
-            ...metadata_,
-            preview: getResourceUrl(metadata_.preview),
-          }))
-          setSequences(sequenceItems)
+          setSequences(data.data.map((sequence) => ({
+            ...sequence,
+            metadata_: {
+              ...sequence.metadata_,
+              status: sequence.metadata_.status ?? 'Not Segmented',
+            },
+          })))
         }
       })
       .catch(() => {
@@ -146,12 +144,6 @@ const HomePage: React.FC = () => {
     setActiveFilter(filter)
   }, [])
 
-  const handleSegmentSubmitted = useCallback((sequenceId: string) => {
-    setSequences((currentSequences) => currentSequences.map((sequence) =>
-      sequence.id === sequenceId ? { ...sequence, status: 'Processing' } : sequence,
-    ))
-  }, [])
-
   const handleJobFinished = useCallback(() => {
     fetchSequences()
   }, [fetchSequences])
@@ -160,6 +152,11 @@ const HomePage: React.FC = () => {
     fetchSequences()
     fetchActiveStorageSync()
   }, [fetchActiveStorageSync, fetchSequences])
+
+  useEffect(() => {
+    window.addEventListener('segmentation-job-finished', handleJobFinished)
+    return () => window.removeEventListener('segmentation-job-finished', handleJobFinished)
+  }, [handleJobFinished])
 
   useEffect(() => {
     if (!activeStorageSyncId) {
@@ -186,13 +183,11 @@ const HomePage: React.FC = () => {
       </div>
 
       <div className="space-y-5">
-        <JobQueueSection onJobFinished={handleJobFinished} />
         <SequenceTableSection
           activeFilter={activeFilter}
           isLoading={isLoading}
           onFilterChange={handleFilterChange}
           onSearchChange={handleSearchChange}
-          onSegmentSubmitted={handleSegmentSubmitted}
           searchTerm={searchTerm}
           sequences={filteredSequences}
         />

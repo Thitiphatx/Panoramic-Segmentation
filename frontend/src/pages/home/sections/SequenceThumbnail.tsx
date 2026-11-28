@@ -7,7 +7,7 @@ const sceneStyles = {
   sunset: 'bg-amber-200',
 }
 
-const SequenceThumbnail: React.FC<ISequenceThumbnailProps> = ({ scene, isLarge = false }) => {
+const SequenceThumbnail: React.FC<ISequenceThumbnailProps> = ({ scene = 'city', isLarge = false }) => {
   return (
     <div
       aria-hidden="true"
