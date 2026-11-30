@@ -11,8 +11,8 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MINIO_SERVER_URL: ${MINIO_SERVER_URL}
     volumes:
-      - silo_data:/data
-      - "./datasets:/datasets"
+      - E:/silo_data:/data
+      - "../pano-tools/datasets/KITTI-360:/datasets"
     restart: unless-stopped
     healthcheck:
       # ready checks HTTP listener + KMS/etcd; verify signed S3 I/O before dependent workloads
@@ -40,9 +40,13 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  # ── External worker (workerv2) ────────────────────────────────────────────
+  # Handles storage sync (undistort cameras 02/03 and encode raw.mp4) and
+  # segmentation (decode raw.mp4, infer on frames, and encode result.mp4).
+  # Requires a GPU (ROCm).
   worker:
     build:
-      context: ./worker
+      context: ./workerv2
       dockerfile: Dockerfile
     restart: unless-stopped
     working_dir: /workspace
@@ -55,7 +59,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      - ./worker:/workspace
+      - ./workerv2:/workspace
     ipc: host
     cap_add:
       - SYS_PTRACE
@@ -63,6 +67,7 @@ services:
       - seccomp=unconfined
     environment:
       S3_ENDPOINT: silo:9000
+      S3_BUCKET: pano-segment
       S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       REDIS_HOST: redis
@@ -77,8 +82,11 @@ services:
       - redis
       - postgres
 
+  # ── FastAPI backend ───────────────────────────────────────────────────────
+  # Serves the REST API and streams files from MinIO. It enqueues work for the
+  # external worker.
   backend:
-    build: 
+    build:
       context: ./backend
       dockerfile: Dockerfile
     working_dir: /workspace
@@ -88,6 +96,7 @@ services:
       - ./backend:/workspace
     environment:
       S3_ENDPOINT: silo:${S3_PORT}
+      S3_BUCKET: pano-segment
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-localhost:9000}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}

@@ -1,9 +1,16 @@
 # Segmentation worker
 
 The worker consumes sequence segmentation job IDs from Redis `job_queue`. Jobs
-are Redis hashes named `job:<id>` with `status=pending`, `model_id`, and
-`sequence_id`. The worker atomically claims pending jobs, records progress,
-then marks each job `completed` or `failed`.
+are Redis hashes named `job:<id>` with `status=Queued`, `model_id`, and
+`sequence_id`. The worker atomically claims queued jobs, records progress,
+checks cancellation between frames, and writes the terminal status. The backend
+API records a cancellation request; the segmentation worker completes the
+cancellation and expires the job record.
+Terminal segment job records (`Completed`, `Failed`, or `Cancelled`) expire
+from Redis five minutes after finishing.
+On startup, interrupted `Running` jobs are marked `Failed`, interrupted
+`Cancelling` jobs are marked `Cancelled`, and old terminal records missing an expiry
+are given the five-minute TTL.
 
 ## Structure
 

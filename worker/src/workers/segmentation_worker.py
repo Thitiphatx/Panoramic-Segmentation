@@ -7,7 +7,7 @@ from redis.exceptions import RedisError
 from src.core.clients import create_database_engine, create_redis_client, create_storage_client
 from src.core.config import settings
 from src.inferer.inferer import SegformerPredictor
-from src.services.job_service import claim_job, process_job
+from src.services.job_service import claim_job, process_job, recover_interrupted_jobs
 
 logger = logging.getLogger("segmentation-worker")
 
@@ -28,6 +28,7 @@ def run_worker() -> None:
 
     engine = create_database_engine()
     storage = create_storage_client()
+    recover_interrupted_jobs(redis)
     predictors: dict[str, SegformerPredictor] = {}
     logger.info("Worker ready; polling Redis queue %s", settings.redis_queue)
 

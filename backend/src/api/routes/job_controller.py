@@ -1,11 +1,34 @@
-from fastapi import APIRouter, Depends, HTTPException
+import asyncio
+import json
 
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+
+from src.core.config import settings
 from src.schemas.core import ApiResponse
-from src.schemas.job import JobList
+from src.schemas.job import JobList, RequestPostJob
 from src.dependencies import get_job_service
 from src.services.jobs_service import JobService
 
 router = APIRouter(prefix="/api/job", tags=["job"])
+
+
+@router.websocket("/ws")
+async def stream_jobs(
+    websocket: WebSocket,
+    service: JobService = Depends(get_job_service),
+) -> None:
+    await websocket.accept()
+    previous_snapshot = ""
+    try:
+        while True:
+            jobs = service.list_jobs()
+            snapshot = json.dumps(jobs, sort_keys=True, default=str)
+            if snapshot != previous_snapshot:
+                await websocket.send_text(snapshot)
+                previous_snapshot = snapshot
+            await asyncio.sleep(1)
+    except WebSocketDisconnect:
+        return
 
 
 @router.get("", response_model=ApiResponse[JobList])
@@ -19,3 +42,19 @@ def cancel_job(
     service: JobService = Depends(get_job_service),
 ) -> None:
     service.cancel_job(job_id)
+    
+@router.post("/", response_model=ApiResponse[dict[str, str]], status_code=202)
+def post_job(
+    request: RequestPostJob,
+    service: JobService = Depends(get_job_service),
+) -> ApiResponse[dict[str, str]]:
+    if request.job_type == "segment":
+        if not request.model_id or not request.sequence_id:
+            raise HTTPException(status_code=400, detail="model_id and sequence_id is required")
+        
+        available = {model.model_id for model in settings.available_models}
+        if request.model_id not in available:
+            raise HTTPException(status_code=400, detail=f"Unsupported model_id: {request.model_id}")
+        
+    job_id = service.create_job(request)
+    return ApiResponse(success=True, data={"job_id": job_id})

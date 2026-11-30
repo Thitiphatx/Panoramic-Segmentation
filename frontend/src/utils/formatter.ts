@@ -21,7 +21,9 @@ export const formatDateTime = (dateStr?: string): string => {
 
 export const getStatusBadgeColor = (status: ResourceStatus): string => {
     switch (status) {
-        case 'Not Segmented': return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+        case 'Ready':
+        case 'Not Segmented':
+            return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
         case 'Processing': return 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
         case 'Segmented': return 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
     }

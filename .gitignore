@@ -41,6 +41,7 @@ build/
 # Local datasets and model checkpoints
 /datasets/*
 training/models/*
+workerv2/src/data/*
 
 # Local environment files and secrets
 .env

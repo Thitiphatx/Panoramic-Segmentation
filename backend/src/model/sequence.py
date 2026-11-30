@@ -6,12 +6,9 @@ from sqlmodel import Column, Field, SQLModel
 
 class Sequence(SQLModel, table=True):
     id: str = Field(primary_key=True)
-    metadata_: dict[str, Any] = Field(
+    status: str = Field(default="Ready", nullable=False)
+    preview: str = Field(default="", nullable=False)
+    info: dict[str, Any] = Field(
         default_factory=dict,
-        sa_column=Column("metadata", JSONB, nullable=False),
+        sa_column=Column("info", JSONB, nullable=False),
     )
-
-    def __init__(self, **data: Any):
-        if "metadata" in data and "metadata_" not in data:
-            data["metadata_"] = data.pop("metadata")
-        super().__init__(**data)

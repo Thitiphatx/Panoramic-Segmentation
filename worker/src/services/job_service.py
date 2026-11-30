@@ -15,18 +15,54 @@ from src.inferer.inferer import SegformerPredictor
 from src.models import Frame, FrameResult, Sequence
 
 logger = logging.getLogger("segmentation-worker")
+FINISHED_JOB_TTL_SECONDS = 300
+
+
+def _finish_job(redis: Redis, job_id: str, values: dict[str, str | float]) -> None:
+    key = f"job:{job_id}"
+    finished_values = {**values, "finished_at": values.get("finished_at", time.time())}
+    redis.hset(key, mapping=finished_values)
+    redis.expire(key, FINISHED_JOB_TTL_SECONDS)
+
+
+def recover_interrupted_jobs(redis: Redis) -> None:
+    """Finalize abandoned jobs and add expiry to old terminal job records."""
+    for key in redis.scan_iter(match="job:*"):
+        job_id = key.removeprefix("job:")
+        status = redis.hget(key, "status")
+        if status in {"Completed", "Failed", "Cancelled"}:
+            if redis.ttl(key) < 0:
+                redis.expire(key, FINISHED_JOB_TTL_SECONDS)
+        elif status in {"Running", "Cancelling"}:
+            if status == "Cancelling" or redis.hget(key, "cancel_requested") == "1":
+                _finish_job(redis, job_id, {"status": "Cancelled"})
+            else:
+                _finish_job(redis, job_id, {
+                    "status": "Failed",
+                    "error": "Worker restarted before the job finished",
+                })
+        elif not status:
+            _finish_job(redis, job_id, {
+                "status": "Failed",
+                "error": "Job record had no status when the worker restarted",
+            })
 
 
 def claim_job(redis: Redis, job_id: str) -> dict[str, str] | None:
     """Claim a queued pending job exactly once, allowing safe duplicate queue IDs."""
     key = f"job:{job_id}"
     claimed = redis.eval(
-        "if redis.call('hget', KEYS[1], 'status') ~= 'pending' then return 0 end "
-        "redis.call('hset', KEYS[1], 'status', 'processing', 'started_at', ARGV[1]) "
+        "local status = redis.call('hget', KEYS[1], 'status') "
+        "if status == 'Cancelling' or redis.call('hget', KEYS[1], 'cancel_requested') == '1' then "
+        "redis.call('hset', KEYS[1], 'status', 'Cancelled', 'finished_at', ARGV[1]) "
+        "redis.call('expire', KEYS[1], ARGV[2]) return 0 end "
+        "if redis.call('hget', KEYS[1], 'status') ~= 'Queued' then return 0 end "
+        "redis.call('hset', KEYS[1], 'status', 'Running', 'started_at', ARGV[1]) "
         "return 1",
         1,
         key,
         str(time.time()),
+        FINISHED_JOB_TTL_SECONDS,
     )
     return redis.hgetall(key) if claimed else None
 
@@ -68,14 +104,19 @@ def process_job(
                 raise ValueError(f"No frames found for sequence {sequence_id}")
             redis.hset(f"job:{job_id}", mapping={"total": len(frames), "completed": 0})
 
+            def cancel_if_requested() -> bool:
+                if redis.hget(f"job:{job_id}", "cancel_requested") != "1":
+                    return False
+                sequence.metadata_ = {**sequence.metadata_, "status": "Ready"}
+                session.add(sequence)
+                session.commit()
+                _finish_job(redis, job_id, {
+                    "status": "Cancelled", "finished_at": time.time(),
+                })
+                return True
+
             for index, frame in enumerate(frames, start=1):
-                if redis.hget(f"job:{job_id}", "cancel_requested") == "1":
-                    sequence.metadata_ = {**sequence.metadata_, "status": "Ready"}
-                    session.add(sequence)
-                    session.commit()
-                    redis.hset(f"job:{job_id}", mapping={
-                        "status": "cancelled", "finished_at": time.time(),
-                    })
+                if cancel_if_requested():
                     return
                 raw_path = frame.metadata_.get("path", {}).get("raw", "")
                 legacy_prefix = f"{settings.s3_bucket}/"
@@ -136,12 +177,16 @@ def process_job(
                     "current_frame": frame.id,
                     "inference_time_ms": round(elapsed_ms, 3),
                 })
+                if cancel_if_requested():
+                    return
 
+            if cancel_if_requested():
+                return
             sequence.metadata_ = {**sequence.metadata_, "status": "Segmented"}
             session.add(sequence)
             session.commit()
 
-        redis.hset(f"job:{job_id}", mapping={"status": "completed", "finished_at": time.time()})
+        _finish_job(redis, job_id, {"status": "Completed", "finished_at": time.time()})
     except Exception as exc:
         logger.exception("Job %s failed", job_id)
         try:
@@ -153,6 +198,6 @@ def process_job(
                     session.commit()
         except Exception:
             logger.exception("Could not reset sequence %s after job failure", sequence_id)
-        redis.hset(f"job:{job_id}", mapping={
-            "status": "failed", "error": str(exc), "finished_at": time.time(),
+        _finish_job(redis, job_id, {
+            "status": "Failed", "error": str(exc), "finished_at": time.time(),
         })

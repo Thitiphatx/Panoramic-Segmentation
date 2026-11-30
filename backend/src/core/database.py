@@ -43,17 +43,22 @@ def init_db() -> None:
         return
 
     with engine.begin() as connection:
-        connection.execute(text("ALTER TABLE fameresult DROP COLUMN IF EXISTS artifact"))
+        connection.execute(text("DROP TABLE IF EXISTS frameresult CASCADE"))
+        connection.execute(text("DROP TABLE IF EXISTS fameresult CASCADE"))
+        connection.execute(text("DROP TABLE IF EXISTS frame CASCADE"))
 
-    primary_key = inspect(engine).get_pk_constraint("frame")
-    constrained_columns = set(primary_key.get("constrained_columns") or [])
-    if constrained_columns == {"id", "sequence_id"}:
-        return
-
-    constraint_name = primary_key.get("name")
-    preparer = engine.dialect.identifier_preparer
-    with engine.begin() as connection:
-        if constraint_name:
-            quoted_constraint_name = preparer.quote(constraint_name)
-            connection.execute(text(f"ALTER TABLE frame DROP CONSTRAINT {quoted_constraint_name}"))
-            connection.execute(text("ALTER TABLE frame ADD PRIMARY KEY (sequence_id, id)"))
+        columns = {col["name"] for col in inspect(connection).get_columns("sequence")}
+        if "status" not in columns:
+            connection.execute(
+                text("ALTER TABLE sequence ADD COLUMN status VARCHAR NOT NULL DEFAULT 'Ready'")
+            )
+        if "preview" not in columns:
+            connection.execute(
+                text("ALTER TABLE sequence ADD COLUMN preview VARCHAR NOT NULL DEFAULT ''")
+            )
+        if "info" not in columns:
+            connection.execute(
+                text("ALTER TABLE sequence ADD COLUMN info JSONB NOT NULL DEFAULT '{}'::jsonb")
+            )
+        if "metadata" in columns:
+            connection.execute(text("ALTER TABLE sequence DROP COLUMN metadata"))

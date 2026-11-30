@@ -1,83 +1,63 @@
 import type { ResourceStatus } from '@/types/resource'
-import type { ChangeEventHandler } from 'react'
 
-export interface ISequenceMetadata {
-  preview?: string
+export interface ISequenceCameraInfo {
+  raw_video?: string
+  result_video?: string
+  timestamps?: string
+  frame_count?: number
+}
+
+export interface ISequenceInfo {
   date?: string
-  status?: ResourceStatus
   frames?: number
   frame?: number
   duration?: number | string
-  storage?: string
+  fps?: number
+  model_id?: string
+  cameras?: Record<string, ISequenceCameraInfo>
 }
 
 export interface ISequence {
   id: string
-  metadata_: ISequenceMetadata
+  status: ResourceStatus
+  preview: string
+  info: ISequenceInfo
 }
 
-export interface IFrameGPS {
-  latitude?: number
-  longitude?: number
-  altitude?: number
-  yaw?: number
-  roll?: number
-  pitch?: number
+export interface ITimestampEntry {
+  frame_id: string
+  frame_index: number
+  timestamp: number
+  date: string
+  gps: {
+    lat?: number
+    lon?: number
+    alt?: number
+    roll?: number
+    pitch?: number
+    yaw?: number
+    [key: string]: number | string | undefined
+  }
+  most_found_class: string
+  classes: Record<string, number>
 }
-
-export interface IFramePath {
-  raw?: string
-  segmented?: string
-}
-
-export interface IFrameMetadata {
-  status?: ResourceStatus
-  date?: string
-  gps?: IFrameGPS
-  path?: IFramePath
-}
-
-export interface IFrame {
-  id: string
-  sequence_id: string
-  metadata_: IFrameMetadata
-}
-
-export type SequenceFilter = 'All sequences' | 'Available' | 'Processing'
 
 export type JobStatus = 'Running' | 'Cancelling' | 'Queued' | 'Completed' | 'Cancelled' | 'Failed'
-export type StorageSyncStatus = 'queued' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed'
-
-export interface IStorageSyncStatus {
-  sync_id: string
-  status: StorageSyncStatus
-  stage: string
-  completed: number
-  total: number
-  progress: number
-  message: string
-  current_sequence?: string
-  current_frame?: string
-  error?: string
-}
 
 export interface IJob {
-  id: string
-  sequenceId: string
-  status: JobStatus
-  progress: number
-  model: string
-  error?: string
-}
-
-export interface IJobRecord {
   job_id: string
-  sequence_id: string
-  model_id: string
-  status: 'pending' | 'processing' | 'cancelling' | 'completed' | 'cancelled' | 'failed'
-  progress?: string
-  completed?: string
-  total?: string
+  type?: 'segment' | 'storage'
+  sequence_id?: string
+  model_id?: string
+  status: JobStatus
+  progress?: number | string
+  completed?: number | string
+  total?: number | string
+  message?: string
+  stage?: string
+  current_sequence?: string
+  current_camera?: string
+  current_frame?: string
   error?: string
 }
 
@@ -94,10 +74,6 @@ export interface ISequenceThumbnailProps {
 export interface ISequenceTableSectionProps {
   isLoading: boolean
   sequences: ISequence[]
-  searchTerm: string
-  activeFilter: SequenceFilter
-  onSearchChange: ChangeEventHandler<HTMLInputElement>
-  onFilterChange: (filter: SequenceFilter) => void
 }
 
 export interface IJobQueueSectionProps {
@@ -105,9 +81,10 @@ export interface IJobQueueSectionProps {
 }
 
 export interface ISequenceOverviewSectionProps {
-  onCancelStorageSync: () => void
   onStartStorageSync: () => void
-  storageSyncStatus: IStorageSyncStatus | null
+  isSubmittingStorageSync: boolean
+  isStorageSyncActive: boolean
+  storageSyncError: string
 }
 
 export interface ISummaryCardProps {

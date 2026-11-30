@@ -1,1 +1,1 @@
-export type ResourceStatus = 'Not Segmented' | 'Processing' | 'Segmented'
+export type ResourceStatus = 'Ready' | 'Not Segmented' | 'Processing' | 'Segmented'

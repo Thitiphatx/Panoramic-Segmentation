@@ -1,5 +1,4 @@
-import type { MouseEventHandler } from 'react'
-import type { IFrame, ISequence } from '@/pages/home/interface'
+import type { ISequence, ITimestampEntry } from '@/pages/home/interface'
 
 export interface ISequenceMetadataSectionProps {
   sequence: ISequence
@@ -9,36 +8,24 @@ export interface ISequenceMetadataSectionProps {
 export interface ISegmentRequestSheetProps {
   sequenceId: string
   isDisabled: boolean
+  isSegmented: boolean
   onSegmentSubmitted: () => void
 }
 
 export interface IMetadataFieldProps {
   label: string
   value: string
+  isMono?: boolean
 }
 
-export interface IFrameArtworkProps {
-  scene?: 'city' | 'overcast' | 'sunset'
-  frameNumber: number
-  imageUrl?: string
-  segmentedImageUrl?: string
-  segmentationOpacity: number
-}
-
-export interface IFrameViewerSectionProps {
+export interface IMultiCameraPlayerSectionProps {
   sequence: ISequence
-  frame: IFrame
-  frameIndex: number
-  isPlaying: boolean
-  onTogglePlayback: () => void
+  currentTime: number
+  onTimeChange: (timeSeconds: number) => void
 }
 
-export interface IFrameGridSectionProps {
-  frames: IFrame[]
-  totalFrameCount: number
-  currentPage: number
-  totalPageCount: number
-  selectedFrameIndex: number
-  onSelectFrame: MouseEventHandler<HTMLButtonElement>
-  onPageChange: MouseEventHandler<HTMLButtonElement>
+export interface IFrameDetailSectionProps {
+  isSegmented: boolean
+  isLoadingTimestamps: boolean
+  activeEntry: ITimestampEntry | null
 }

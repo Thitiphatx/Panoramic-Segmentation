@@ -18,6 +18,7 @@ import type { ISegmentRequestSheetProps } from '../interface'
 const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
   sequenceId,
   isDisabled,
+  isSegmented,
   onSegmentSubmitted,
 }) => {
   const [isOpen, setIsOpen] = useState(false)
@@ -25,6 +26,7 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
   const [selectedModelId, setSelectedModelId] = useState('')
   const [isLoadingModels, setIsLoadingModels] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isConfirmingResubmission, setIsConfirmingResubmission] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
 
   const fetchModels = useCallback(async () => {
@@ -49,13 +51,14 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
     setIsOpen(isNextOpen)
     if (isNextOpen) {
       setErrorMessage('')
+      setIsConfirmingResubmission(false)
       if (models.length === 0 && !isLoadingModels) {
         void fetchModels()
       }
     }
   }, [fetchModels, isLoadingModels, models.length])
 
-  const handleSubmitSegment = useCallback(async () => {
+  const submitSegment = useCallback(async () => {
     if (!selectedModelId || isSubmitting) {
       return
     }
@@ -79,6 +82,14 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
       setIsSubmitting(false)
     }
   }, [isSubmitting, onSegmentSubmitted, selectedModelId, sequenceId])
+
+  const handleSubmitSegment = useCallback(() => {
+    if (isSegmented) {
+      setIsConfirmingResubmission(true)
+      return
+    }
+    void submitSegment()
+  }, [isSegmented, submitSegment])
 
   return (
     <Sheet onOpenChange={handleOpenChange} open={isOpen}>
@@ -114,6 +125,14 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
               <option key={model.model_id} value={model.model_id}>{model.name}</option>
             ))}
           </select>
+          {isConfirmingResubmission && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+              <p className="font-medium">Run segmentation again?</p>
+              <p className="mt-1 text-xs leading-5 text-amber-800">
+                This will replace the existing segmentation results for {sequenceId}.
+              </p>
+            </div>
+          )}
           {errorMessage && (
             <p aria-live="polite" className="text-sm text-rose-700" role="alert">{errorMessage}</p>
           )}
@@ -124,14 +143,36 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
               Cancel
             </Button>
           </SheetClose>
-          <Button
-            className="cursor-pointer bg-cyan-700 text-white hover:bg-cyan-800"
-            disabled={isLoadingModels || models.length === 0 || !selectedModelId || isSubmitting}
-            onClick={() => void handleSubmitSegment()}
-            type="button"
-          >
-            {isSubmitting ? 'Submitting…' : 'Submit segment request'}
-          </Button>
+          {isConfirmingResubmission ? (
+            <>
+              <Button
+                className="cursor-pointer border-slate-200 text-slate-600 hover:bg-slate-50"
+                disabled={isSubmitting}
+                onClick={() => setIsConfirmingResubmission(false)}
+                type="button"
+                variant="outline"
+              >
+                Go back
+              </Button>
+              <Button
+                className="cursor-pointer bg-cyan-700 text-white hover:bg-cyan-800"
+                disabled={isLoadingModels || models.length === 0 || !selectedModelId || isSubmitting}
+                onClick={() => void submitSegment()}
+                type="button"
+              >
+                {isSubmitting ? 'Submitting…' : 'Confirm resubmission'}
+              </Button>
+            </>
+          ) : (
+            <Button
+              className="cursor-pointer bg-cyan-700 text-white hover:bg-cyan-800"
+              disabled={isLoadingModels || models.length === 0 || !selectedModelId || isSubmitting}
+              onClick={handleSubmitSegment}
+              type="button"
+            >
+              {isSegmented ? 'Review resubmission' : isSubmitting ? 'Submitting…' : 'Submit segment request'}
+            </Button>
+          )}
         </SheetFooter>
       </SheetContent>
     </Sheet>

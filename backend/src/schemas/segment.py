@@ -27,11 +27,6 @@ class UploadedGPS(BaseModel):
     altitude: float | None = None
 
 
-class SegmentRequest(BaseModel):
-    model_id: str
-    sequence_id: str
-
-
 class SegmentModel(BaseModel):
     model_id: str
     name: str

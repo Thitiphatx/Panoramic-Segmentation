@@ -2,13 +2,13 @@
 name = "backend"
 version = "0.1.0"
 description = "Add your description here"
-readme = "README.md"
 authors = [
     { name = "Thitiphatx", email = "thitiphat6391@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]>=0.162.7",
+    "ffmpeg-python>=0.2.0",
     "minio>=7.2.0",
     "pillow>=11.0.0",
     "psycopg[binary]>=3.3.9",

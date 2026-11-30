@@ -1,33 +1,18 @@
+import { apiClient } from '@/lib/api-client'
+import { websocketClient } from '@/lib/websocket-client'
+import type { ApiResponse } from '@/types/response'
 import type React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import type { IJob, ISequence } from './interface'
 import SequenceOverviewSection from './sections/SequenceOverviewSection'
 import SequenceTableSection from './sections/SequenceTableSection'
-import type { ISequence, IStorageSyncStatus, SequenceFilter } from './interface'
-import { apiClient } from '@/lib/api-client'
-import type { ApiResponse } from '@/types/response'
 
 const HomePage: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [activeFilter, setActiveFilter] = useState<SequenceFilter>('All sequences')
   const [sequences, setSequences] = useState<ISequence[]>([])
-  const [storageSyncStatus, setStorageSyncStatus] = useState<IStorageSyncStatus | null>(null)
-  const [activeStorageSyncId, setActiveStorageSyncId] = useState<string | null>(null)
-  const isPollingStorageSync = useRef(false)
-
-  const filteredSequences = useMemo(() => {
-    const normalizedSearchTerm = searchTerm.trim().toLowerCase()
-
-    return sequences.filter((sequence) => {
-      const isSearchMatch = sequence.id.toLowerCase().includes(normalizedSearchTerm)
-      const isFilterMatch =
-        activeFilter === 'All sequences' ||
-        (activeFilter === 'Available' && sequence.metadata_.status === 'Not Segmented') ||
-        (activeFilter === 'Processing' && sequence.metadata_.status === 'Processing')
-
-      return isSearchMatch && isFilterMatch
-    })
-  }, [activeFilter, searchTerm, sequences])
+  const [isSubmittingStorageSync, setIsSubmittingStorageSync] = useState(false)
+  const [isStorageSyncActive, setIsStorageSyncActive] = useState(false)
+  const [storageSyncError, setStorageSyncError] = useState('')
 
   const fetchSequences = useCallback(() => {
     apiClient
@@ -36,10 +21,8 @@ const HomePage: React.FC = () => {
         if (data.success) {
           setSequences(data.data.map((sequence) => ({
             ...sequence,
-            metadata_: {
-              ...sequence.metadata_,
-              status: sequence.metadata_.status ?? 'Not Segmented',
-            },
+            status: sequence.status ?? 'Ready',
+            info: sequence.info ?? {},
           })))
         }
       })
@@ -51,122 +34,47 @@ const HomePage: React.FC = () => {
       })
   }, [])
 
-  const handleStartStorageSync = useCallback(() => {
-    apiClient
-      .post<ApiResponse<IStorageSyncStatus>>('/sync-storage')
-      .then(({ data }) => {
-        if (data.success) {
-          setStorageSyncStatus(data.data)
-          if (data.data.status === 'queued' || data.data.status === 'running') {
-            setActiveStorageSyncId(data.data.sync_id)
-          }
-        }
-      })
-      .catch(() => {
-        const failedStatus: IStorageSyncStatus = {
-          sync_id: '',
-          status: 'failed',
-          stage: 'failed',
-          completed: 0,
-          total: 0,
-          progress: 0,
-          message: 'Could not start storage sync',
-        }
-        setStorageSyncStatus(failedStatus)
-      })
-  }, [])
-
-  const handleCancelStorageSync = useCallback(() => {
-    if (!activeStorageSyncId) {
-      return
-    }
-    apiClient
-      .post<ApiResponse<IStorageSyncStatus>>(`/sync-storage/${activeStorageSyncId}/cancel`)
-      .then(({ data }) => {
-        if (data.success) {
-          setStorageSyncStatus(data.data)
-          if (data.data.status === 'cancelled' || data.data.status === 'completed' || data.data.status === 'failed') {
-            setActiveStorageSyncId(null)
-          }
-        }
-      })
-      .catch(() => {
-        setStorageSyncStatus((previousStatus) => previousStatus
-          ? { ...previousStatus, message: 'Could not cancel storage sync' }
-          : previousStatus)
-      })
-  }, [activeStorageSyncId])
-
-  const pollStorageSyncStatus = useCallback(async (syncId: string) => {
-    if (isPollingStorageSync.current) {
-      return
-    }
-    isPollingStorageSync.current = true
+  const handleStartStorageSync = useCallback(async () => {
+    setIsSubmittingStorageSync(true)
+    setStorageSyncError('')
     try {
-      const { data } = await apiClient.get<ApiResponse<IStorageSyncStatus>>(
-        `/sync-storage/${syncId}`,
-      )
-      if (data.success) {
-        setStorageSyncStatus(data.data)
-        if (data.data.status === 'completed' || data.data.status === 'failed' || data.data.status === 'cancelled') {
-          setActiveStorageSyncId(null)
-          if (data.data.status === 'completed') {
-            fetchSequences()
-          }
-        }
+      const { data } = await apiClient.post<ApiResponse<{ job_id: string }>>('/job/', {
+        job_type: 'storage',
+      })
+      if (!data.success) {
+        setStorageSyncError(data.error || 'Could not submit database sync')
       }
     } catch {
-      setStorageSyncStatus((previousStatus) => previousStatus
-        ? { ...previousStatus, message: 'Could not retrieve sync progress' }
-        : previousStatus)
+      setStorageSyncError('Could not submit database sync')
     } finally {
-      isPollingStorageSync.current = false
+      setIsSubmittingStorageSync(false)
     }
-  }, [fetchSequences])
-
-  const fetchActiveStorageSync = useCallback(() => {
-    apiClient
-      .get<ApiResponse<IStorageSyncStatus | null>>('/sync-storage')
-      .then(({ data }) => {
-        if (data.success && data.data) {
-          setStorageSyncStatus(data.data)
-          setActiveStorageSyncId(data.data.sync_id)
-        }
-      })
-      .catch(() => undefined)
   }, [])
 
-  const handleSearchChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    setSearchTerm(event.target.value)
+  const updateStorageSyncState = useCallback((event: MessageEvent<string>) => {
+    try {
+      const jobs = JSON.parse(event.data) as IJob[]
+      setIsStorageSyncActive(jobs.some((job) =>
+        job.type === 'storage' && ['Queued', 'Running', 'Cancelling'].includes(job.status),
+      ))
+    } catch {
+      setStorageSyncError('Could not read job queue status')
+    }
   }, [])
 
-  const handleFilterChange = useCallback((filter: SequenceFilter) => {
-    setActiveFilter(filter)
-  }, [])
 
-  const handleJobFinished = useCallback(() => {
+  useEffect(() => {
     fetchSequences()
   }, [fetchSequences])
 
-  useEffect(() => {
-    fetchSequences()
-    fetchActiveStorageSync()
-  }, [fetchActiveStorageSync, fetchSequences])
+  useEffect(() => websocketClient.connect('/job/ws', {
+    onMessage: updateStorageSyncState,
+  }), [updateStorageSyncState])
 
   useEffect(() => {
-    window.addEventListener('segmentation-job-finished', handleJobFinished)
-    return () => window.removeEventListener('segmentation-job-finished', handleJobFinished)
-  }, [handleJobFinished])
-
-  useEffect(() => {
-    if (!activeStorageSyncId) {
-      return
-    }
-    const intervalId = window.setInterval(() => {
-      void pollStorageSyncStatus(activeStorageSyncId)
-    }, 5000)
-    return () => window.clearInterval(intervalId)
-  }, [activeStorageSyncId, pollStorageSyncStatus])
+    window.addEventListener('segmentation-job-finished', fetchSequences)
+    return () => window.removeEventListener('segmentation-job-finished', fetchSequences)
+  }, [fetchSequences])
 
   return (
     <main aria-busy={isLoading} className="mx-auto max-w-360 px-5 py-7 sm:px-8 sm:py-9 xl:px-10">
@@ -184,17 +92,14 @@ const HomePage: React.FC = () => {
 
       <div className="space-y-5">
         <SequenceTableSection
-          activeFilter={activeFilter}
           isLoading={isLoading}
-          onFilterChange={handleFilterChange}
-          onSearchChange={handleSearchChange}
-          searchTerm={searchTerm}
-          sequences={filteredSequences}
+          sequences={sequences}
         />
         <SequenceOverviewSection
-          onCancelStorageSync={handleCancelStorageSync}
           onStartStorageSync={handleStartStorageSync}
-          storageSyncStatus={storageSyncStatus}
+          isSubmittingStorageSync={isSubmittingStorageSync}
+          isStorageSyncActive={isStorageSyncActive}
+          storageSyncError={storageSyncError}
         />
       </div>
 

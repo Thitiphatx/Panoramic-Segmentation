@@ -8,6 +8,8 @@ import { Badge } from '@/components/ui/badge'
 import SegmentRequestSheet from './SegmentRequestSheet'
 
 const SequenceMetadataSection: React.FC<ISequenceMetadataSectionProps> = ({ sequence, onSegmentSubmitted }) => {
+  const status = sequence.status ?? 'Ready'
+
   return (
     <section aria-labelledby="sequence-metadata-heading" className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_rgba(15,23,42,0.025)] sm:p-6">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
@@ -17,27 +19,29 @@ const SequenceMetadataSection: React.FC<ISequenceMetadataSectionProps> = ({ sequ
           </Link>
           <p className="text-[10px] font-semibold tracking-[0.18em] text-cyan-700">SEQUENCE METADATA</p>
           <h1 className="mt-2 break-all text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl" id="sequence-metadata-heading">{sequence.id}</h1>
-          <p className="mt-2 text-sm text-slate-500">{formatDateTime(sequence.metadata_.date)} <span className="mx-1.5 text-slate-300">·</span> Stuttgart, Germany</p>
+          <p className="mt-2 text-sm text-slate-500">{formatDateTime(sequence.info?.date)} <span className="mx-1.5 text-slate-300">·</span> Stuttgart, Germany</p>
         </div>
         <div className="flex flex-col items-start gap-3 md:items-end">
-          <Badge className={getStatusBadgeColor(sequence.metadata_.status ?? 'Not Segmented')}>
-            {sequence.metadata_.status ?? 'Not Segmented'}
+          <Badge className={getStatusBadgeColor(status)}>
+            {status}
           </Badge>
           <SegmentRequestSheet
-            isDisabled={sequence.metadata_.status === 'Processing'}
+            isDisabled={status === 'Processing'}
+            isSegmented={status === 'Segmented'}
             onSegmentSubmitted={onSegmentSubmitted}
             sequenceId={sequence.id}
           />
         </div>
       </div>
 
-      <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-5 border-t border-slate-100 pt-5 sm:grid-cols-3 xl:grid-cols-6">
-        <MetadataItem label="Frame count" value={(sequence.metadata_.frames ?? sequence.metadata_.frame ?? 0).toLocaleString()} />
-        <MetadataItem label="Duration" value={typeof sequence.metadata_.duration === 'number' ? formatDuration(sequence.metadata_.duration) : String(sequence.metadata_.duration ?? '—')} />
+      <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-5 border-t border-slate-100 pt-5 sm:grid-cols-4">
+        <MetadataItem label="Frame count" value={(sequence.info?.frames ?? sequence.info?.frame ?? 0).toLocaleString()} />
+        <MetadataItem label="Duration" value={typeof sequence.info?.duration === 'number' ? formatDuration(sequence.info.duration) : String(sequence.info?.duration ?? '—')} />
+        <MetadataItem label="FPS" value={sequence.info?.fps ? `${sequence.info.fps}` : '—'} />
+        <MetadataItem isMono label="Model" value={sequence.info?.model_id ?? '—'} />
       </div>
     </section>
   )
 }
-
 
 export default SequenceMetadataSection

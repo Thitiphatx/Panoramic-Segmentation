@@ -92,9 +92,12 @@ The API docs are available at `/docs`. Set `CORS_ORIGINS` to a comma-separated
 list of frontend origins when the frontend is not on `http://localhost:5173`.
 `MAX_UPLOAD_BYTES` controls the upload limit (20 MiB by default).
 
-Storage sync uses its own Redis queue (`storage_sync:queue`) and worker thread,
-started automatically with the API. Segment jobs use the separate `job_queue`
-and are processed by the `worker` service in Docker Compose.
+Storage sync and segmentation jobs are stored as `job:{id}` hashes and scanned
+by the external `workerv2` worker. The API creates job records and reports
+progress/cancellation. The worker encodes
+raw videos and undistorts cameras 02 and 03 during sync, then uses those videos
+as input for segmentation. Terminal sync records remain available in Redis for
+five minutes. On startup, the worker finalizes abandoned jobs and syncs.
 Set `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` to match the Redis server;
 set `REDIS_USERNAME` as well when the server uses ACL authentication. The
 Compose Redis service uses the default ACL user and the `REDIS_PASSWORD` value
@@ -104,5 +107,5 @@ receiver fields. The address field is left empty; storage sync does not perform
 reverse geocoding.
 
 The frame and model discovery routes are implemented. Job listing and
-cancellation use Redis job hashes; cancellation of an active sequence takes
-effect between frames.
+cancellation use Redis job hashes; cancellation of a running sequence is
+honored after its current frame finishes and before another frame starts.
