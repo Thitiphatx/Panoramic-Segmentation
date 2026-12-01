@@ -1,5 +1,3 @@
-"""Start the segmentation job worker."""
-
 import logging
 import time
 

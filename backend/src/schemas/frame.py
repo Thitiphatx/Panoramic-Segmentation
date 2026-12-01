@@ -18,12 +18,12 @@ class FrameMetadata(BaseModel):
 class FrameDetail(BaseModel):
     id: str
     metadata: FrameMetadata
-    status: Literal["Ready", "Processing", "Segmented"]
+    status: Literal["Not Segmented", "Processing", "Segmented"]
 class Sequence(BaseModel):
     id: str
     preview: str
     date: str
-    status: Literal["Ready", "Processing", "Segmented"]
+    status: Literal["Not Segmented", "Processing", "Segmented"]
     frames: int
     duration: int
     storage: str

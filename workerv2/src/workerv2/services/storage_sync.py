@@ -248,14 +248,14 @@ def process_storage_sync(sync_id: str, redis: Redis, engine: Engine, storage: Mi
                     "cameras": cameras_info,
                 }
                 if sequence is None:
-                    sequence = Sequence(id=sequence_id, status="Ready", preview=f"raw/{sequence_id}/image_00/data_rect/{primary_ids[0]}.png" if primary_ids else "", info=sequence_info)
+                    sequence = Sequence(id=sequence_id, status="Not Segmented", preview=f"raw/{sequence_id}/image_00/data_rect/{primary_ids[0]}.png" if primary_ids else "", info=sequence_info)
                 else:
                     sequence.preview = f"raw/{sequence_id}/image_00/data_rect/{primary_ids[0]}.png" if primary_ids else ""
                     sequence.info = sequence_info
                     if sequence_inputs_changed:
-                        sequence.status = "Ready"
+                        sequence.status = "Not Segmented"
                     else:
-                        sequence.status = sequence.status or "Ready"
+                        sequence.status = sequence.status or "Not Segmented"
                 session.add(sequence)
             _update(redis, sync_id, {"stage": "saving", "completed": total, "total": total, "progress": 98, "message": "Saving sequence metadata"})
             _check_cancel(redis, sync_id)

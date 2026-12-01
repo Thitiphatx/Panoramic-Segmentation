@@ -40,6 +40,7 @@ export interface ITimestampEntry {
   }
   most_found_class: string
   classes: Record<string, number>
+  class_colors?: Record<string, string>
 }
 
 export type JobStatus = 'Running' | 'Cancelling' | 'Queued' | 'Completed' | 'Cancelled' | 'Failed'

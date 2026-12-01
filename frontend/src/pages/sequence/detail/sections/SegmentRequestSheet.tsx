@@ -66,7 +66,8 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
     setIsSubmitting(true)
     setErrorMessage('')
     try {
-      const { data } = await apiClient.post<ApiResponse<{ job_id: string }>>('/segment/segment', {
+      const { data } = await apiClient.post<ApiResponse<{ job_id: string }>>('/job/', {
+        job_type: 'segment',
         model_id: selectedModelId,
         sequence_id: sequenceId,
       })

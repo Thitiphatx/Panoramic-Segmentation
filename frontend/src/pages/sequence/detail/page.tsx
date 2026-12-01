@@ -140,7 +140,7 @@ const SequenceDetailPage: React.FC = () => {
 
   return (
     <div className="min-w-0 flex-1">
-      <main className="mx-auto max-w-[1440px] space-y-6 p-4 sm:p-6 lg:p-8">
+      <main className="mx-auto max-w-[1440px] space-y-6 p-4 pb-40 sm:p-6 sm:pb-36 lg:p-8 lg:pb-36">
         {isLoading ? (
           <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-sm text-slate-500">
             Loading sequence...

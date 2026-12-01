@@ -107,7 +107,7 @@ def process_job(
             def cancel_if_requested() -> bool:
                 if redis.hget(f"job:{job_id}", "cancel_requested") != "1":
                     return False
-                sequence.metadata_ = {**sequence.metadata_, "status": "Ready"}
+                sequence.metadata_ = {**sequence.metadata_, "status": "Not Segmented"}
                 session.add(sequence)
                 session.commit()
                 _finish_job(redis, job_id, {
@@ -193,7 +193,7 @@ def process_job(
             with Session(engine) as session:
                 sequence = session.get(Sequence, sequence_id)
                 if sequence is not None:
-                    sequence.metadata_ = {**sequence.metadata_, "status": "Ready"}
+                    sequence.metadata_ = {**sequence.metadata_, "status": "Not Segmented"}
                     session.add(sequence)
                     session.commit()
         except Exception:

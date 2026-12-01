@@ -1,6 +1,6 @@
 import type React from 'react'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { Eye, EyeOff, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Eye, EyeOff, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getResourceUrl } from '@/lib/resource-url'
@@ -8,7 +8,7 @@ import { formatDuration } from '@/utils/formatter'
 import type { IMultiCameraPlayerSectionProps } from '../interface'
 
 const CAMERAS = [
-  { id: '00', label: 'Camera 00', subtitle: 'Perspective Left' },
+  { id: '00', label: 'Camera 00', subtitle: 'Perspective' },
   { id: '02', label: 'Camera 02', subtitle: 'Fisheye Left (Undistorted)' },
   { id: '03', label: 'Camera 03', subtitle: 'Fisheye Right (Undistorted)' },
 ] as const
@@ -29,6 +29,40 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
   const rawVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({})
   const resultVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({})
   const pendingSeekTimeRef = useRef<number | null>(null)
+  const actionIdRef = useRef(0)
+  const playingIntentRef = useRef(false)
+
+  const waitForVideos = useCallback(async (videos: HTMLVideoElement[], eventName: 'seeked' | 'canplay') => {
+    await Promise.all(videos.map((video) => {
+      const isReady = eventName === 'seeked'
+        ? !video.seeking
+        : video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA
+      if (isReady) return Promise.resolve()
+
+      return new Promise<void>((resolve) => {
+        const finish = () => {
+          video.removeEventListener(eventName, finish)
+          video.removeEventListener('error', finish)
+          resolve()
+        }
+        video.addEventListener(eventName, finish, { once: true })
+        video.addEventListener('error', finish, { once: true })
+      })
+    }))
+  }, [])
+
+  const setVideosTime = useCallback((videos: HTMLVideoElement[], targetTime: number) => {
+    for (const video of videos) {
+      if (Math.abs(video.currentTime - targetTime) > 0.01) video.currentTime = targetTime
+    }
+  }, [])
+
+  const playTogether = useCallback(async (videos: HTMLVideoElement[], actionId: number) => {
+    await waitForVideos(videos, 'canplay')
+    if (actionId !== actionIdRef.current || !playingIntentRef.current) return
+    await Promise.allSettled(videos.map((video) => video.play()))
+    if (actionId === actionIdRef.current && playingIntentRef.current) setIsPlaying(true)
+  }, [waitForVideos])
 
   const isSegmented = sequence.status === 'Segmented'
   const fps = sequence.info?.fps && sequence.info.fps > 0 ? sequence.info.fps : 10
@@ -58,7 +92,10 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
   }, [])
 
   const syncAllToTime = useCallback((targetTime: number) => {
+    const actionId = ++actionIdRef.current
+    const videos = getAllVideos()
     const clamped = Math.max(0, duration > 0 ? Math.min(targetTime, duration) : targetTime)
+    for (const video of videos) video.pause()
     const master = rawVideoRefs.current['00']
     if (master && Math.abs(master.currentTime - clamped) > 0.01) {
       pendingSeekTimeRef.current = clamped
@@ -68,19 +105,20 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
     ) {
       pendingSeekTimeRef.current = null
     }
-    for (const video of getAllVideos()) {
-      if (Math.abs(video.currentTime - clamped) > 0.01) {
-        video.currentTime = clamped
-      }
-    }
+    setVideosTime(videos, clamped)
     onTimeChange(clamped)
-  }, [duration, getAllVideos, onTimeChange])
+    void waitForVideos(videos, 'seeked').then(() => {
+      if (actionId === actionIdRef.current && playingIntentRef.current) void playTogether(videos, actionId)
+    })
+  }, [duration, getAllVideos, onTimeChange, playTogether, setVideosTime, waitForVideos])
 
   const handleTogglePlay = useCallback(async () => {
     const videos = getAllVideos()
     if (videos.length === 0) return
 
     if (isPlaying) {
+      ++actionIdRef.current
+      playingIntentRef.current = false
       for (const video of videos) {
         video.pause()
       }
@@ -95,15 +133,13 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
     const master = rawVideoRefs.current['00']
     const startTime = master ? master.currentTime : currentTime
     syncAllToTime(startTime)
+    const actionId = actionIdRef.current
+    playingIntentRef.current = true
 
-    await Promise.allSettled(
-      videos.map((video) => {
-        video.playbackRate = playbackRate
-        return video.play()
-      }),
-    )
-    setIsPlaying(true)
-  }, [currentTime, getAllVideos, isPlaying, playbackRate, syncAllToTime])
+    for (const video of videos) video.playbackRate = playbackRate
+    await waitForVideos(videos, 'seeked')
+    await playTogether(videos, actionId)
+  }, [currentTime, getAllVideos, isPlaying, playbackRate, playTogether, syncAllToTime, waitForVideos])
 
   const handleStepFrame = useCallback((direction: -1 | 1) => {
     if (isPlaying) {
@@ -158,11 +194,22 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
   }, [getAllVideos, onTimeChange])
 
   const handleMasterEnded = useCallback(() => {
+    ++actionIdRef.current
+    playingIntentRef.current = false
     for (const video of getAllVideos()) {
       video.pause()
     }
     setIsPlaying(false)
   }, [getAllVideos])
+
+  const handleBuffering = useCallback((event: React.SyntheticEvent<HTMLVideoElement>) => {
+    if (!playingIntentRef.current) return
+    const videos = getAllVideos()
+    for (const video of videos) video.pause()
+    setIsPlaying(false)
+    void playTogether(videos, actionIdRef.current)
+    void event
+  }, [getAllVideos, playTogether])
 
   return (
     <section aria-labelledby="multi-camera-viewer-heading" className="space-y-4">
@@ -219,10 +266,15 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
               </span>
             </div>
 
-            <div className="relative aspect-[16/7] w-full bg-slate-950">
+            <div className="relative w-full bg-slate-950">
               <video
                 className="h-full w-full object-contain"
                 muted
+                onWaiting={handleBuffering}
+                onStalled={handleBuffering}
+                onCanPlay={() => {
+                  if (playingIntentRef.current) void playTogether(getAllVideos(), actionIdRef.current)
+                }}
                 onEnded={cam.id === '00' ? handleMasterEnded : undefined}
                 onLoadedMetadata={
                   cam.id === '00'
@@ -243,6 +295,11 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
                 <video
                   className="pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-150"
                   muted
+                  onWaiting={handleBuffering}
+                  onStalled={handleBuffering}
+                  onCanPlay={() => {
+                    if (playingIntentRef.current) void playTogether(getAllVideos(), actionIdRef.current)
+                  }}
                   playsInline
                   preload="auto"
                   ref={(element) => {
@@ -257,7 +314,8 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
         ))}
       </div>
 
-      <Card className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_10px_rgba(15,23,42,0.025)]">
+      <div className="fixed inset-x-0 bottom-0 z-50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+      <Card className="mx-auto max-w-[1440px] rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-[0_-4px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-1.5">
             <Button
@@ -268,7 +326,7 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
               type="button"
               variant="outline"
             >
-              <SkipBack className="size-4" />
+              <ChevronLeft className="size-4" />
             </Button>
             <Button
               aria-label={isPlaying ? 'Pause all cameras' : 'Play all cameras'}
@@ -286,7 +344,7 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
               type="button"
               variant="outline"
             >
-              <SkipForward className="size-4" />
+              <ChevronRight className="size-4" />
             </Button>
           </div>
 
@@ -329,6 +387,7 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
           </div>
         </div>
       </Card>
+      </div>
     </section>
   )
 }

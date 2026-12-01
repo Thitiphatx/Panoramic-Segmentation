@@ -19,7 +19,7 @@ from sqlmodel import Session
 from workerv2.config import settings
 from workerv2.models.sequence import Sequence
 from workerv2.services.inferer import SegformerPredictor
-from workerv2.utils.masks import class_coverage, colorize_mask
+from workerv2.utils.masks import class_color, class_coverage, colorize_mask
 from workerv2.utils.oxts import load_oxts_frame, load_timestamps
 from workerv2.utils.video import MP4VideoWriter
 
@@ -201,7 +201,7 @@ def process_job(
                 try:
                     for frame_index, frame_id in enumerate(frames):
                         if _cancel_requested(redis, job_id):
-                            _set_sequence_status(engine, sequence_id, "Ready")
+                            _set_sequence_status(engine, sequence_id, "Not Segmented")
                             _finish_job(redis, job_id, "Cancelled")
                             return
 
@@ -213,6 +213,10 @@ def process_job(
                         mask, elapsed_ms, labels = predictor.predict(image)
                         coverage = class_coverage(mask, labels)
                         classes = {item["class_name"]: item["percentage"] for item in coverage}
+                        class_colors = {
+                            item["class_name"]: "#{:02x}{:02x}{:02x}".format(*class_color(item["class_id"]))
+                            for item in coverage
+                        }
                         top_class = (
                             max(coverage, key=lambda item: item["pixel_count"])["class_name"]
                             if coverage
@@ -238,6 +242,7 @@ def process_job(
                             "gps": oxts_cache[frame_id],
                             "most_found_class": top_class,
                             "classes": classes,
+                            "class_colors": class_colors,
                         })
 
                         completed += 1
@@ -278,7 +283,7 @@ def process_job(
             }
 
         if _cancel_requested(redis, job_id):
-            _set_sequence_status(engine, sequence_id, "Ready")
+            _set_sequence_status(engine, sequence_id, "Not Segmented")
             _finish_job(redis, job_id, "Cancelled")
             return
 
@@ -310,7 +315,7 @@ def process_job(
     except Exception as error:
         logger.exception("Job %s failed", job_id)
         try:
-            _set_sequence_status(engine, sequence_id, "Ready")
+            _set_sequence_status(engine, sequence_id, "Not Segmented")
         except Exception:
             logger.exception("Could not reset sequence %s after job failure", sequence_id)
         _finish_job(redis, job_id, "Failed", error=str(error))
