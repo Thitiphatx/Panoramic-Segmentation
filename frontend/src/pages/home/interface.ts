@@ -44,32 +44,30 @@ export interface ITimestampEntry {
 }
 
 export type JobStatus = 'Running' | 'Cancelling' | 'Queued' | 'Completed' | 'Cancelled' | 'Failed'
+export type JobType = 'Segment' | 'Storage'
 
 export interface IJob {
-  job_id: string
-  type?: 'segment' | 'storage'
-  sequence_id?: string
-  model_id?: string
+  id: string
   status: JobStatus
-  progress?: number | string
-  completed?: number | string
-  total?: number | string
-  message?: string
-  stage?: string
-  current_sequence?: string
+  type: JobType
+  model_id?: string
+  sequence_id?: string
+  total: number
+  completed: number
   current_camera?: string
   current_frame?: string
+  inference_time_ms: string
+  created_at: string
+  message?: string
+  progress: number
+  stage?: string
+  current_sequence?: string
   error?: string
 }
 
 export interface ISegmentModel {
   model_id: string
   name: string
-}
-
-export interface ISequenceThumbnailProps {
-  isLarge?: boolean
-  scene?: 'city' | 'overcast' | 'sunset'
 }
 
 export interface ISequenceTableSectionProps {
@@ -86,10 +84,4 @@ export interface ISequenceOverviewSectionProps {
   isSubmittingStorageSync: boolean
   isStorageSyncActive: boolean
   storageSyncError: string
-}
-
-export interface ISummaryCardProps {
-  label: string
-  value: string
-  detail: string
 }

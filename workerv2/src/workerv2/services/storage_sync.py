@@ -27,7 +27,7 @@ FINISHED_TTL = 300
 
 def _update(redis: Redis, sync_id: str, values: dict[str, str | int | float]) -> None:
     key = f"job:{sync_id}"
-    redis.hset(key, mapping=values)
+    redis.hset(key, mapping={**values, "lastupdated_at": time.time()})
     status = values.get("status") or redis.hget(key, "status")
     redis.expire(key, FINISHED_TTL if status in {"Completed", "Failed", "Cancelled"} else 604800)
 

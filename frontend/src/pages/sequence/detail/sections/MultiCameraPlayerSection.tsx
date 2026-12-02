@@ -1,6 +1,6 @@
 import type React from 'react'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Eye, EyeOff, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Eye, EyeOff, Pause, Play } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { getResourceUrl } from '@/lib/resource-url'
@@ -60,9 +60,13 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
   const playTogether = useCallback(async (videos: HTMLVideoElement[], actionId: number) => {
     await waitForVideos(videos, 'canplay')
     if (actionId !== actionIdRef.current || !playingIntentRef.current) return
+    for (const video of videos) {
+      video.defaultPlaybackRate = playbackRate
+      video.playbackRate = playbackRate
+    }
     await Promise.allSettled(videos.map((video) => video.play()))
     if (actionId === actionIdRef.current && playingIntentRef.current) setIsPlaying(true)
-  }, [waitForVideos])
+  }, [playbackRate, waitForVideos])
 
   const isSegmented = sequence.status === 'Segmented'
   const fps = sequence.info?.fps && sequence.info.fps > 0 ? sequence.info.fps : 10
@@ -156,6 +160,7 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
   const handleRateChange = useCallback((nextRate: number) => {
     setPlaybackRate(nextRate)
     for (const video of getAllVideos()) {
+      video.defaultPlaybackRate = nextRate
       video.playbackRate = nextRate
     }
   }, [getAllVideos])

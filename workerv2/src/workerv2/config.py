@@ -18,6 +18,7 @@ class Settings:
         "CALIBRATION_DIR",
         str(Path(__file__).resolve().parent / "data" / "calibration"),
     ))
+    cache_dir: Path = Path(os.getenv("WORKER_CACHE_DIR", "/workspace/cache"))
     video_fps: float = float(os.getenv("VIDEO_FPS", "10"))
     raw_root: str = "raw"
     result_root: str = "result"

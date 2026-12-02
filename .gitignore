@@ -50,3 +50,4 @@ workerv2/src/data/*
 
 
 worker/src/models
+worker_cache

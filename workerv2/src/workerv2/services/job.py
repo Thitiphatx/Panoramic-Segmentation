@@ -3,9 +3,9 @@
 import json
 import logging
 import re
+import shutil
 import tempfile
 import time
-from io import BytesIO
 from pathlib import Path, PurePosixPath
 
 import cv2
@@ -37,13 +37,14 @@ def _finish_job(redis: Redis, job_id: str, status: str, **details: str | float |
     redis.hset(f"job:{job_id}", mapping={
         "status": status,
         "finished_at": time.time(),
+        "lastupdated_at": time.time(),
         **details,
     })
     redis.expire(f"job:{job_id}", FINISHED_JOB_TTL_SECONDS)
 
 
 def recover_interrupted_jobs(redis: Redis) -> None:
-    """Finish jobs left in a working state by a previous worker process."""
+    """Requeue interrupted jobs so processing can resume from frame cache."""
     for key in redis.scan_iter(match="job:*"):
         status = redis.hget(key, "status")
         if status in {"Completed", "Failed", "Cancelled"}:
@@ -53,12 +54,11 @@ def recover_interrupted_jobs(redis: Redis) -> None:
             if status == "Cancelling" or redis.hget(key, "cancel_requested") == "1":
                 _finish_job(redis, key.removeprefix("job:"), "Cancelled")
             else:
-                _finish_job(
-                    redis,
-                    key.removeprefix("job:"),
-                    "Failed",
-                    error="Worker restarted before the job finished",
-                )
+                redis.hset(key, mapping={
+                    "status": "Queued",
+                    "lastupdated_at": time.time(),
+                })
+                redis.hdel(key, "started_at", "finished_at", "error")
         elif not status:
             _finish_job(
                 redis,
@@ -76,7 +76,7 @@ def claim_job(redis: Redis, job_id: str) -> dict[str, str] | None:
         "redis.call('hset', KEYS[1], 'status', 'Cancelled', 'finished_at', ARGV[1]) "
         "redis.call('expire', KEYS[1], ARGV[2]) return 0 end "
         "if status ~= 'Queued' then return 0 end "
-        "redis.call('hset', KEYS[1], 'status', 'Running', 'started_at', ARGV[1]) "
+        "redis.call('hset', KEYS[1], 'status', 'Running', 'started_at', ARGV[1], 'lastupdated_at', ARGV[1]) "
         "return 1",
         1,
         f"job:{job_id}",
@@ -122,10 +122,54 @@ def _list_camera_frames(storage: Minio, sequence_id: str, camera_id: str, folder
 def _download_video(storage: Minio, object_name: str, output_path: Path) -> None:
     response = storage.get_object(settings.s3_bucket, object_name)
     try:
-        output_path.write_bytes(response.read())
+        with output_path.open("wb") as output_file:
+            shutil.copyfileobj(response, output_file, length=1024 * 1024)
     finally:
         response.close()
         response.release_conn()
+
+
+def _frame_cache_paths(job_cache_dir: Path, camera_id: str, frame_id: str) -> tuple[Path, Path]:
+    # Frame IDs come from storage metadata; normalize them to keep cache paths local.
+    safe_frame_id = re.sub(r"[^A-Za-z0-9_.-]", "_", frame_id)
+    camera_dir = job_cache_dir / f"image_{camera_id}"
+    return camera_dir / f"{safe_frame_id}.png", camera_dir / f"{safe_frame_id}.json"
+
+
+def _load_cached_frame(mask_path: Path, metadata_path: Path, frame_id: str, frame_index: int):
+    try:
+        with Image.open(mask_path) as cached_mask:
+            mask = np.asarray(cached_mask.convert("L"), dtype=np.uint8)
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        if not isinstance(metadata, dict):
+            return None
+        if metadata.get("frame_id") != frame_id or metadata.get("frame_index") != frame_index:
+            return None
+        return mask, metadata
+    except (OSError, ValueError, json.JSONDecodeError):
+        return None
+
+
+def _save_cached_frame(
+    mask_path: Path,
+    metadata_path: Path,
+    mask: np.ndarray,
+    metadata: dict[str, object],
+) -> None:
+    mask_path.parent.mkdir(parents=True, exist_ok=True)
+    # Replace atomically so a process killed during a write never leaves a valid-looking partial result.
+    with tempfile.NamedTemporaryFile(dir=mask_path.parent, suffix=".png", delete=False) as temp_mask:
+        temp_mask_path = Path(temp_mask.name)
+    with tempfile.NamedTemporaryFile(dir=metadata_path.parent, suffix=".json", mode="w", encoding="utf-8", delete=False) as temp_metadata:
+        temp_metadata_path = Path(temp_metadata.name)
+    try:
+        Image.fromarray(mask.astype(np.uint8), mode="L").save(temp_mask_path, format="PNG")
+        temp_metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+        temp_mask_path.replace(mask_path)
+        temp_metadata_path.replace(metadata_path)
+    finally:
+        temp_mask_path.unlink(missing_ok=True)
+        temp_metadata_path.unlink(missing_ok=True)
 
 
 def _set_sequence_status(engine: Engine, sequence_id: str, status: str) -> None:
@@ -177,84 +221,121 @@ def process_job(
 
         total = sum(len(frames) for frames in camera_frames.values())
         completed = 0
-        redis.hset(f"job:{job_id}", mapping={"total": total, "completed": 0, "progress": 0})
+        redis.hset(f"job:{job_id}", mapping={"total": total, "completed": 0, "progress": 0, "lastupdated_at": time.time()})
 
-        oxts_cache: dict[str, dict[str, float | int | str]] = {}
         camera_results: dict[str, dict[str, str | int]] = {}
+        safe_sequence = re.sub(r"[^A-Za-z0-9_.-]", "_", sequence_id)
+        safe_model = re.sub(r"[^A-Za-z0-9_.-]", "_", model_id)
+        job_cache_dir = settings.cache_dir / safe_sequence / safe_model
 
         for camera_id, _, _ in CAMERAS:
             timestamps = load_timestamps(storage, settings.s3_bucket, sequence_id, camera_id)
             frames = camera_frames[camera_id]
-            timestamps_entries: list[dict[str, object]] = []
+            cached_frames: list[tuple[Path, Path]] = [
+                _frame_cache_paths(job_cache_dir, camera_id, frame_id) for frame_id in frames
+            ]
 
             with tempfile.TemporaryDirectory() as tmp_dir:
                 raw_video_path = Path(tmp_dir) / "raw.mp4"
                 camera_info = cameras_info.get(camera_id, {}) if isinstance(cameras_info.get(camera_id), dict) else {}
                 raw_video_key = camera_info.get("raw_video") or f"result/{sequence_id}/image_{camera_id}/raw.mp4"
-                _download_video(storage, raw_video_key, raw_video_path)
-                capture = cv2.VideoCapture(str(raw_video_path))
-                if not capture.isOpened():
-                    raise ValueError(f"Could not open raw video {raw_video_key}")
-                video_path = Path(tmp_dir) / "result.mp4"
-                writer: MP4VideoWriter | None = None
+                needs_inference = any(
+                    _load_cached_frame(*paths, frame_id, index) is None
+                    for index, (frame_id, paths) in enumerate(zip(frames, cached_frames))
+                )
+                capture: cv2.VideoCapture | None = None
+                if needs_inference:
+                    _download_video(storage, raw_video_key, raw_video_path)
+                    capture = cv2.VideoCapture(str(raw_video_path))
+                    if not capture.isOpened():
+                        raise ValueError(f"Could not open raw video {raw_video_key}")
 
                 try:
-                    for frame_index, frame_id in enumerate(frames):
+                    for frame_index, (frame_id, cache_paths) in enumerate(zip(frames, cached_frames)):
                         if _cancel_requested(redis, job_id):
                             _set_sequence_status(engine, sequence_id, "Not Segmented")
                             _finish_job(redis, job_id, "Cancelled")
                             return
 
-                        ok, bgr = capture.read()
-                        if not ok:
-                            raise ValueError(f"Raw video {raw_video_key} ended at frame {frame_index}")
-                        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-                        image = Image.fromarray(rgb)
-                        mask, elapsed_ms, labels = predictor.predict(image)
-                        coverage = class_coverage(mask, labels)
-                        classes = {item["class_name"]: item["percentage"] for item in coverage}
-                        class_colors = {
-                            item["class_name"]: "#{:02x}{:02x}{:02x}".format(*class_color(item["class_id"]))
-                            for item in coverage
-                        }
-                        top_class = (
-                            max(coverage, key=lambda item: item["pixel_count"])["class_name"]
-                            if coverage
-                            else ""
-                        )
-
-                        if writer is None:
-                            writer = MP4VideoWriter(video_path, image.width, image.height, fps)
-
-                        color_rgb = np.asarray(colorize_mask(mask), dtype=np.uint8)
-                        writer.write_rgb(color_rgb)
-
-                        if frame_id not in oxts_cache:
-                            oxts_cache[frame_id] = load_oxts_frame(
-                                storage, settings.s3_bucket, sequence_id, frame_id
-                            )
-
-                        timestamps_entries.append({
-                            "frame_id": frame_id,
-                            "frame_index": frame_index,
-                            "timestamp": round(frame_index / fps, 6),
-                            "date": timestamps[frame_index] if frame_index < len(timestamps) else "",
-                            "gps": oxts_cache[frame_id],
-                            "most_found_class": top_class,
-                            "classes": classes,
-                            "class_colors": class_colors,
-                        })
+                        cached = _load_cached_frame(*cache_paths, frame_id, frame_index)
+                        if cached is None:
+                            assert capture is not None
+                            capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+                            ok, bgr = capture.read()
+                            if not ok:
+                                raise ValueError(f"Raw video {raw_video_key} ended at frame {frame_index}")
+                            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+                            image = Image.fromarray(rgb)
+                            mask, elapsed_ms, labels = predictor.predict(image)
+                            coverage = class_coverage(mask, labels)
+                            metadata = {
+                                "frame_id": frame_id,
+                                "frame_index": frame_index,
+                                "inference_time_ms": round(elapsed_ms, 3),
+                                "most_found_class": (
+                                    max(coverage, key=lambda item: item["pixel_count"])["class_name"]
+                                    if coverage else ""
+                                ),
+                                "classes": {item["class_name"]: item["percentage"] for item in coverage},
+                                "class_colors": {
+                                    item["class_name"]: "#{:02x}{:02x}{:02x}".format(*class_color(item["class_id"]))
+                                    for item in coverage
+                                },
+                            }
+                            _save_cached_frame(*cache_paths, mask, metadata)
+                            del image, rgb, mask, bgr
+                        else:
+                            elapsed_ms = cached[1].get("inference_time_ms", 0)
 
                         completed += 1
                         redis.hset(f"job:{job_id}", mapping={
+                            "lastupdated_at": time.time(),
                             "completed": completed,
                             "progress": round(completed * 100 / total),
                             "current_camera": camera_id,
                             "current_frame": frame_id,
-                            "inference_time_ms": round(elapsed_ms, 3),
+                            "inference_time_ms": elapsed_ms,
                         })
                 finally:
-                    capture.release()
+                    if capture is not None:
+                        capture.release()
+
+                # Render from disk in a second pass; only one cached mask is resident at a time.
+                video_path = Path(tmp_dir) / "result.mp4"
+                timestamps_path = Path(tmp_dir) / "timestamps.json"
+                writer: MP4VideoWriter | None = None
+                try:
+                    with timestamps_path.open("w", encoding="utf-8") as timestamp_file:
+                        timestamp_file.write("[")
+                        for frame_index, (frame_id, cache_paths) in enumerate(zip(frames, cached_frames)):
+                            if _cancel_requested(redis, job_id):
+                                _set_sequence_status(engine, sequence_id, "Not Segmented")
+                                _finish_job(redis, job_id, "Cancelled")
+                                return
+                            cached = _load_cached_frame(*cache_paths, frame_id, frame_index)
+                            if cached is None:
+                                raise RuntimeError(f"Cached result missing for frame {frame_id}")
+                            mask, metadata = cached
+                            if writer is None:
+                                writer = MP4VideoWriter(video_path, mask.shape[1], mask.shape[0], fps)
+                            writer.write_rgb(np.asarray(colorize_mask(mask), dtype=np.uint8))
+
+                            gps = load_oxts_frame(storage, settings.s3_bucket, sequence_id, frame_id)
+                            if frame_index:
+                                timestamp_file.write(",")
+                            json.dump({
+                                "frame_id": frame_id,
+                                "frame_index": frame_index,
+                                "timestamp": round(frame_index / fps, 6),
+                                "date": timestamps[frame_index] if frame_index < len(timestamps) else "",
+                                "gps": gps,
+                                "most_found_class": metadata.get("most_found_class", ""),
+                                "classes": metadata.get("classes", {}),
+                                "class_colors": metadata.get("class_colors", {}),
+                            }, timestamp_file)
+                            del mask
+                        timestamp_file.write("]")
+                finally:
                     if writer is not None:
                         writer.close()
 
@@ -265,16 +346,13 @@ def process_job(
                     str(video_path),
                     content_type="video/mp4",
                 )
-
-            timestamps_key = f"result/{sequence_id}/image_{camera_id}/timestamps.json"
-            timestamps_bytes = json.dumps(timestamps_entries).encode("utf-8")
-            storage.put_object(
-                settings.s3_bucket,
-                timestamps_key,
-                BytesIO(timestamps_bytes),
-                length=len(timestamps_bytes),
-                content_type="application/json",
-            )
+                timestamps_key = f"result/{sequence_id}/image_{camera_id}/timestamps.json"
+                storage.fput_object(
+                    settings.s3_bucket,
+                    timestamps_key,
+                    str(timestamps_path),
+                    content_type="application/json",
+                )
 
             camera_results[camera_id] = {
                 "result_video": result_video_key,
@@ -312,6 +390,7 @@ def process_job(
                 session.commit()
 
         _finish_job(redis, job_id, "Completed")
+        shutil.rmtree(job_cache_dir, ignore_errors=True)
     except Exception as error:
         logger.exception("Job %s failed", job_id)
         try:

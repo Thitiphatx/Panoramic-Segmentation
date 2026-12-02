@@ -5,7 +5,11 @@ job's `type` (`storage` or `segment`). Storage sync encodes cameras 00, 02, and 
 as `raw.mp4`, undistorting cameras 02 and 03 with the bundled calibration files,
 then updates sequence metadata in PostgreSQL. Segmentation reads each camera's
 `raw.mp4`, extracts frames for SegFormer inference, and saves a `result.mp4` and
-`timestamps.json` with GPS and class coverage data.
+`timestamps.json` with GPS and class coverage data. Each inferred mask and its
+frame metadata are written to disk immediately. If a worker stops, a later run
+for the same sequence and model reuses valid cached frames and infers only the
+missing ones. The cache is removed after all camera results are uploaded and the
+sequence is marked segmented.
 
 ## Run
 
@@ -39,11 +43,16 @@ Required database values are either `DATABASE_URL` or all of
 | `S3_USE_SSL` | `false` | Enable HTTPS for object storage |
 | `S3_BUCKET` | `panoramic-segmentation` | Bucket containing raw and result images |
 | `MODEL_DIR` | bundled model directory | Parent directory containing `b0` … `b5` |
+| `WORKER_CACHE_DIR` | `/workspace/cache` | Persistent local cache for per-frame segmentation results |
 | `WORKER_SKIP_EXISTING` | `false` | Skip frames with an existing result for the requested model |
 | `LOG_LEVEL` | `INFO` | Python log level |
 
 Jobs use the frontend statuses `Queued`, `Running`, `Cancelling`, `Completed`,
 `Cancelled`, and `Failed`, and report frame progress and skipped frame counts
 in their Redis hash. A cancel request is checked between frames. On startup,
-abandoned running jobs are marked failed (or cancelled when requested), and
-terminal job hashes expire after five minutes.
+interrupted running jobs are requeued automatically (or cancelled when
+requested), and terminal job hashes expire after five minutes. Docker Compose
+mounts
+`./worker_cache` at `/workspace/cache`; keep this directory on persistent local
+storage so cached frames survive worker container restarts. Cache data remains
+available for failed or cancelled jobs and is cleared after successful output.

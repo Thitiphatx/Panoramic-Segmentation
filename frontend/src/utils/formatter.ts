@@ -1,3 +1,4 @@
+import type { JobStatus } from '@/pages/home/interface'
 import type { ResourceStatus } from '@/types/resource'
 
 
@@ -26,5 +27,20 @@ export const getStatusBadgeColor = (status: ResourceStatus): string => {
             return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
         case 'Processing': return 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
         case 'Segmented': return 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
+    }
+}
+
+export const getJobStatusBadgeColor = (status: JobStatus): string => {
+    switch (status) {
+        case 'Cancelling':
+        case 'Queued':
+            return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+        case 'Cancelled':
+        case 'Failed':
+            return 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
+        case 'Completed':
+            return 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
+        case 'Running':
+            return 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
     }
 }

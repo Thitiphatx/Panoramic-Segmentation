@@ -1,5 +1,6 @@
 import type React from 'react'
 import { useCallback, useState } from 'react'
+import axios from 'axios'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -11,6 +12,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { apiClient } from '@/lib/api-client'
+import { toast } from '@/lib/toast'
 import type { ApiResponse } from '@/types/response'
 import type { ISegmentModel } from '@/pages/home/interface'
 import type { ISegmentRequestSheetProps } from '../interface'
@@ -40,8 +42,10 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
       } else {
         setErrorMessage(data.error || 'Could not load segmentation models')
       }
-    } catch {
-      setErrorMessage('Could not load segmentation models. Check the API connection and try again.')
+    } catch (error) {
+      if (!axios.isAxiosError(error)) {
+        setErrorMessage('Could not load segmentation models. Check the API connection and try again.')
+      }
     } finally {
       setIsLoadingModels(false)
     }
@@ -76,9 +80,12 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
         return
       }
       setIsOpen(false)
+      toast.success('Segmentation submitted', `Sequence ${sequenceId} was added to the job queue.`)
       onSegmentSubmitted()
-    } catch {
-      setErrorMessage('Could not submit this sequence. Check the API connection and try again.')
+    } catch (error) {
+      if (!axios.isAxiosError(error)) {
+        setErrorMessage('Could not submit this sequence. Check the API connection and try again.')
+      }
     } finally {
       setIsSubmitting(false)
     }

@@ -2,6 +2,7 @@ import logging
 import time
 
 from redis.exceptions import RedisError
+import torch
 
 from workerv2.config import settings
 from workerv2.core.clients import create_database_engine, create_minio_client, create_redis_client
@@ -40,17 +41,22 @@ def main() -> None:
                 continue
             found_work = True
             job_type = job.get("type", "segment")
-            if job_type == "storage":
-                process_storage_sync(item_id, redis, engine, storage)
-            elif job_type == "segment":
-                process_job(item_id, job, redis, engine, storage, predictors)
-            else:
-                redis.hset(key, mapping={
-                    "status": "Failed",
-                    "error": f"Unsupported job type: {job_type}",
-                    "finished_at": time.time(),
-                })
-                redis.expire(key, 300)
+            try:
+                if job_type == "storage":
+                    process_storage_sync(item_id, redis, engine, storage)
+                elif job_type == "segment":
+                    process_job(item_id, job, redis, engine, storage, predictors)
+                else:
+                    redis.hset(key, mapping={
+                        "status": "Failed",
+                        "error": f"Unsupported job type: {job_type}",
+                        "finished_at": time.time(),
+                        "lastupdated_at": time.time(),
+                    })
+                    redis.expire(key, 300)
+            finally:
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
         if not found_work:
             time.sleep(settings.poll_seconds)
 

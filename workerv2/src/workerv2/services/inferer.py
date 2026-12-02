@@ -31,4 +31,6 @@ class SegformerPredictor:
             align_corners=False,
         ).argmax(dim=1)[0]
         elapsed_ms = (perf_counter() - started) * 1000
-        return mask.cpu().numpy(), elapsed_ms, self.model.config.id2label
+        mask_array = mask.to(dtype=torch.uint8).cpu().numpy()
+        del logits, mask
+        return mask_array, elapsed_ms, self.model.config.id2label
