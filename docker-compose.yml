@@ -11,7 +11,7 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MINIO_SERVER_URL: ${MINIO_SERVER_URL}
     volumes:
-      - E:/silo_data:/data
+      - silo_data:/data
       - "../pano-tools/datasets/KITTI-360:/datasets"
     restart: unless-stopped
     healthcheck:
@@ -40,26 +40,18 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
-  # ── External worker (workerv2) ────────────────────────────────────────────
+  # ── External worker (worker) ──────────────────────────────────────────────
   # Handles storage sync (undistort cameras 02/03 and encode raw.mp4) and
   # segmentation (decode raw.mp4, infer on frames, and encode result.mp4).
   # Requires a GPU (ROCm).
   worker:
     build:
-      context: ./workerv2
+      context: ./worker
       dockerfile: Dockerfile
     restart: unless-stopped
     working_dir: /workspace
-    devices:
-      - /dev/dxg
     volumes:
-      - type: bind
-        source: /usr/lib/wsl/lib/libdxcore.so
-        target: /usr/lib/libdxcore.so
-        read_only: true
-        bind:
-          create_host_path: false
-      - ./workerv2:/workspace
+      - ./worker:/workspace
       - ./worker_cache:/workspace/cache
     ipc: host
     cap_add:

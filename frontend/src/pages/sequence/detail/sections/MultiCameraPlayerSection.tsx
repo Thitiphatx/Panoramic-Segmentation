@@ -3,17 +3,10 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Pause, Play } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { CAMERAS, PLAYBACK_RATES } from '@/constants/segmentation'
 import { getResourceUrl } from '@/lib/resource-url'
 import { formatDuration } from '@/utils/formatter'
 import type { IMultiCameraPlayerSectionProps } from '../interface'
-
-const CAMERAS = [
-  { id: '00', label: 'Camera 00', subtitle: 'Perspective' },
-  { id: '02', label: 'Camera 02', subtitle: 'Fisheye Left (Undistorted)' },
-  { id: '03', label: 'Camera 03', subtitle: 'Fisheye Right (Undistorted)' },
-] as const
-
-const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const
 
 const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
   sequence,
@@ -207,13 +200,12 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
     setIsPlaying(false)
   }, [getAllVideos])
 
-  const handleBuffering = useCallback((event: React.SyntheticEvent<HTMLVideoElement>) => {
+  const handleBuffering = useCallback(() => {
     if (!playingIntentRef.current) return
     const videos = getAllVideos()
     for (const video of videos) video.pause()
     setIsPlaying(false)
     void playTogether(videos, actionIdRef.current)
-    void event
   }, [getAllVideos, playTogether])
 
   return (
@@ -275,8 +267,6 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
               <video
                 className="h-full w-full object-contain"
                 muted
-                onWaiting={handleBuffering}
-                onStalled={handleBuffering}
                 onCanPlay={() => {
                   if (playingIntentRef.current) void playTogether(getAllVideos(), actionIdRef.current)
                 }}
@@ -286,8 +276,10 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
                     ? (event) => setDuration(event.currentTarget.duration || 0)
                     : undefined
                 }
-                onTimeUpdate={cam.id === '00' ? handleMasterTimeUpdate : undefined}
                 onSeeked={cam.id === '00' ? handleMasterSeeked : undefined}
+                onStalled={handleBuffering}
+                onTimeUpdate={cam.id === '00' ? handleMasterTimeUpdate : undefined}
+                onWaiting={handleBuffering}
                 playsInline
                 preload="auto"
                 ref={(element) => {
@@ -300,11 +292,11 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
                 <video
                   className="pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-150"
                   muted
-                  onWaiting={handleBuffering}
-                  onStalled={handleBuffering}
                   onCanPlay={() => {
                     if (playingIntentRef.current) void playTogether(getAllVideos(), actionIdRef.current)
                   }}
+                  onStalled={handleBuffering}
+                  onWaiting={handleBuffering}
                   playsInline
                   preload="auto"
                   ref={(element) => {
@@ -320,78 +312,78 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-      <Card className="mx-auto max-w-[1440px] rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-[0_-4px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-1.5">
-            <Button
-              aria-label="Previous frame"
-              className="size-9 cursor-pointer border-slate-200 text-slate-700 hover:bg-slate-50"
-              onClick={() => handleStepFrame(-1)}
-              size="icon"
-              type="button"
-              variant="outline"
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
-            <Button
-              aria-label={isPlaying ? 'Pause all cameras' : 'Play all cameras'}
-              className="h-9 cursor-pointer gap-1.5 bg-cyan-700 px-4 text-white hover:bg-cyan-800"
-              onClick={() => void handleTogglePlay()}
-              type="button"
-            >
-              {isPlaying ? <Pause className="size-4" /> : <Play className="size-4" />}
-            </Button>
-            <Button
-              aria-label="Next frame"
-              className="size-9 cursor-pointer border-slate-200 text-slate-700 hover:bg-slate-50"
-              onClick={() => handleStepFrame(1)}
-              size="icon"
-              type="button"
-              variant="outline"
-            >
-              <ChevronRight className="size-4" />
-            </Button>
-          </div>
-
-          <div className="flex flex-1 items-center gap-3">
-            <span className="w-12 text-right text-xs tabular-nums text-slate-600">
-              {formatDuration(currentTime)}
-            </span>
-            <input
-              aria-label="Seek all camera videos"
-              className="h-1.5 flex-1 cursor-pointer accent-cyan-700"
-              max={duration || 0}
-              min={0}
-              onChange={(event) => syncAllToTime(Number(event.target.value))}
-              step={1 / fps}
-              type="range"
-              value={Math.min(currentTime, duration || currentTime)}
-            />
-            <span className="w-12 text-xs tabular-nums text-slate-400">
-              {formatDuration(duration)}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1">
-            {PLAYBACK_RATES.map((rate) => (
+        <Card className="mx-auto max-w-[1440px] rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-[0_-4px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-1.5">
               <Button
-                className={`h-8 cursor-pointer px-2.5 text-xs ${
-                  playbackRate === rate
-                    ? 'bg-cyan-700 text-white hover:bg-cyan-800'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-                key={rate}
-                onClick={() => handleRateChange(rate)}
-                size="sm"
+                aria-label="Previous frame"
+                className="size-9 cursor-pointer border-slate-200 text-slate-700 hover:bg-slate-50"
+                onClick={() => handleStepFrame(-1)}
+                size="icon"
                 type="button"
-                variant={playbackRate === rate ? 'default' : 'outline'}
+                variant="outline"
               >
-                {rate}x
+                <ChevronLeft className="size-4" />
               </Button>
-            ))}
+              <Button
+                aria-label={isPlaying ? 'Pause all cameras' : 'Play all cameras'}
+                className="h-9 cursor-pointer gap-1.5 bg-cyan-700 px-4 text-white hover:bg-cyan-800"
+                onClick={() => void handleTogglePlay()}
+                type="button"
+              >
+                {isPlaying ? <Pause className="size-4" /> : <Play className="size-4" />}
+              </Button>
+              <Button
+                aria-label="Next frame"
+                className="size-9 cursor-pointer border-slate-200 text-slate-700 hover:bg-slate-50"
+                onClick={() => handleStepFrame(1)}
+                size="icon"
+                type="button"
+                variant="outline"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+
+            <div className="flex flex-1 items-center gap-3">
+              <span className="w-12 text-right text-xs tabular-nums text-slate-600">
+                {formatDuration(currentTime)}
+              </span>
+              <input
+                aria-label="Seek all camera videos"
+                className="h-1.5 flex-1 cursor-pointer accent-cyan-700"
+                max={duration || 0}
+                min={0}
+                onChange={(event) => syncAllToTime(Number(event.target.value))}
+                step={1 / fps}
+                type="range"
+                value={Math.min(currentTime, duration || currentTime)}
+              />
+              <span className="w-12 text-xs tabular-nums text-slate-400">
+                {formatDuration(duration)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1">
+              {PLAYBACK_RATES.map((rate) => (
+                <Button
+                  className={`h-8 cursor-pointer px-2.5 text-xs ${
+                    playbackRate === rate
+                      ? 'bg-cyan-700 text-white hover:bg-cyan-800'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                  key={rate}
+                  onClick={() => handleRateChange(rate)}
+                  size="sm"
+                  type="button"
+                  variant={playbackRate === rate ? 'default' : 'outline'}
+                >
+                  {rate}x
+                </Button>
+              ))}
+            </div>
           </div>
-        </div>
-      </Card>
+        </Card>
       </div>
     </section>
   )

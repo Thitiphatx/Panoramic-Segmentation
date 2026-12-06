@@ -10,6 +10,11 @@ from src.services.storage_service import StorageService
 router = APIRouter(tags=["resource"])
 
 
+def _translate_s3_error(exc: S3Error) -> HTTPException:
+    status_code = 404 if exc.code in {"NoSuchKey", "NoSuchBucket", "NotFound"} else 502
+    return HTTPException(status_code=status_code, detail="Resource unavailable")
+
+
 def _parse_byte_range(range_header: str, size: int) -> tuple[int, int] | None:
     unit, separator, range_value = range_header.partition("=")
     if separator != "=" or unit.strip().lower() != "bytes" or "," in range_value:
@@ -48,8 +53,7 @@ def get_resource(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid resource path") from exc
     except S3Error as exc:
-        status_code = 404 if exc.code in {"NoSuchKey", "NoSuchBucket"} else 502
-        raise HTTPException(status_code=status_code, detail="Resource unavailable") from exc
+        raise _translate_s3_error(exc) from exc
 
     size = resource_info.size
     content_type = next(
@@ -88,8 +92,7 @@ def get_resource(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid resource path") from exc
     except S3Error as exc:
-        status_code = 404 if exc.code in {"NoSuchKey", "NoSuchBucket"} else 502
-        raise HTTPException(status_code=status_code, detail="Resource unavailable") from exc
+        raise _translate_s3_error(exc) from exc
 
     def stream() -> Iterator[bytes]:
         try:

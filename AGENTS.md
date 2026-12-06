@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-This repository is a monorepo for panoramic semantic segmentation. `backend/` contains the Python API package; `workerv2/` contains the external worker for storage sync and segmentation. Their dependencies are managed separately by their `pyproject.toml` files with `uv`. The React/TypeScript Vite app lives under `frontend/`, with application code in `src/` and static files in `public/`. KITTI-360 data and download scripts are under `datasets/KITTI-360/`; treat dataset content as input data, not application source. Read the directory-specific README before changing data workflows.
+This repository is a monorepo for panoramic semantic segmentation. `backend/` contains the Python API package; `worker/` contains the external worker for storage sync and segmentation. Their dependencies are managed separately by their `pyproject.toml` files with `uv`. The React/TypeScript Vite app lives under `frontend/`, with application code in `src/` and static files in `public/`. KITTI-360 data and download scripts are under `datasets/KITTI-360/`; treat dataset content as input data, not application source. Read `about.md` and the directory-specific README before changing data workflows.
 
 ## Build, Test, and Development
 

@@ -1,7 +1,7 @@
 import os
 from collections.abc import Generator
 
-from sqlalchemy import URL, inspect, text
+from sqlalchemy import URL
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -39,26 +39,3 @@ def get_session() -> Generator[Session, None, None]:
 
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
-    if engine.dialect.name != "postgresql":
-        return
-
-    with engine.begin() as connection:
-        connection.execute(text("DROP TABLE IF EXISTS frameresult CASCADE"))
-        connection.execute(text("DROP TABLE IF EXISTS fameresult CASCADE"))
-        connection.execute(text("DROP TABLE IF EXISTS frame CASCADE"))
-
-        columns = {col["name"] for col in inspect(connection).get_columns("sequence")}
-        if "status" not in columns:
-            connection.execute(
-                text("ALTER TABLE sequence ADD COLUMN status VARCHAR NOT NULL DEFAULT 'Ready'")
-            )
-        if "preview" not in columns:
-            connection.execute(
-                text("ALTER TABLE sequence ADD COLUMN preview VARCHAR NOT NULL DEFAULT ''")
-            )
-        if "info" not in columns:
-            connection.execute(
-                text("ALTER TABLE sequence ADD COLUMN info JSONB NOT NULL DEFAULT '{}'::jsonb")
-            )
-        if "metadata" in columns:
-            connection.execute(text("ALTER TABLE sequence DROP COLUMN metadata"))

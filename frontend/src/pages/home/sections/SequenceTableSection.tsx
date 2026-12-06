@@ -1,7 +1,7 @@
+import type React from 'react'
+import { Link } from 'react-router'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 import {
   Table,
@@ -12,16 +12,13 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { getResourceUrl } from '@/lib/resource-url'
-import { formatDateTime, formatDuration } from '@/utils/formatter'
-import type React from 'react'
-import { Link } from 'react-router'
+import { formatDateTime, formatDuration, getStatusBadgeColor } from '@/utils/formatter'
 import type { ISequenceTableSectionProps } from '../interface'
 
 const SequenceTableSection: React.FC<ISequenceTableSectionProps> = ({
   isLoading,
   sequences,
 }) => {
-
   return (
     <Card className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-0 shadow-[0_2px_10px_rgba(15,23,42,0.025)]">
       <CardHeader className="flex flex-col gap-4 border-b border-slate-100 p-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
@@ -48,34 +45,22 @@ const SequenceTableSection: React.FC<ISequenceTableSectionProps> = ({
           <TableBody className="divide-y divide-slate-100">
             {isLoading ? (
               <TableRow className="hover:bg-transparent">
-                <TableCell className="px-6 py-10" colSpan={4}>
-                  <Empty className="w-full">
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <Spinner />
-                      </EmptyMedia>
-                      <EmptyTitle>Processing your request</EmptyTitle>
-                      <EmptyDescription>
-                        Please wait while we process your request. Do not refresh the page.
-                      </EmptyDescription>
-                    </EmptyHeader>
-                    <EmptyContent>
-                      <Button size="sm" variant="outline">
-                        Cancel
-                      </Button>
-                    </EmptyContent>
-                  </Empty>
+                <TableCell className="px-6 py-12" colSpan={4}>
+                  <div className="flex items-center justify-center gap-2.5 text-sm text-slate-500">
+                    <Spinner />
+                    <span>Loading sequences…</span>
+                  </div>
                 </TableCell>
               </TableRow>
             ) : sequences.length === 0 ? (
               <TableRow className="hover:bg-transparent">
                 <TableCell className="px-6 py-14 text-center text-sm text-slate-400" colSpan={4}>
-                  No sequences data in the storage. Try a different name or filter.
+                  No sequences found in storage. Run database sync to index KITTI-360 drives.
                 </TableCell>
               </TableRow>
             ) : (
               sequences.map((sequence) => {
-                const sequenceStatus = sequence.status ?? 'Ready'
+                const sequenceStatus = sequence.status ?? 'Not Segmented'
                 return (
                   <TableRow className="transition hover:bg-slate-50/70" key={sequence.id}>
                     <TableCell className="px-6 py-3.5">
@@ -91,12 +76,16 @@ const SequenceTableSection: React.FC<ISequenceTableSectionProps> = ({
                       </Link>
                     </TableCell>
                     <TableCell className="px-4 py-3.5 text-right text-xs tabular-nums text-slate-600">
-                      {(sequence.info?.frames ?? sequence.info?.frame ?? 0).toLocaleString()}
+                      {(sequence.info?.frame_count ?? 0).toLocaleString()}
                     </TableCell>
                     <TableCell className="px-4 py-3.5 text-right text-xs tabular-nums text-slate-600">
-                      {typeof sequence.info?.duration === 'number' ? formatDuration(sequence.info.duration) : sequence.info?.duration ?? '—'}
+                      {typeof sequence.info?.duration === 'number' ? formatDuration(sequence.info.duration) : '—'}
                     </TableCell>
-                    <TableCell className="px-4 py-3.5"><Badge className={`${sequenceStatus === 'Processing' ? 'bg-orange-50 text-orange-700' : sequenceStatus === 'Segmented' ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-700'}`} variant="secondary">{sequenceStatus}</Badge></TableCell>
+                    <TableCell className="px-4 py-3.5">
+                      <Badge className={getStatusBadgeColor(sequenceStatus)} variant="secondary">
+                        {sequenceStatus}
+                      </Badge>
+                    </TableCell>
                   </TableRow>
                 )
               })

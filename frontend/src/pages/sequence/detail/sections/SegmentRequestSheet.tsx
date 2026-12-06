@@ -11,10 +11,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { apiClient } from '@/lib/api-client'
 import { toast } from '@/lib/toast'
-import type { ApiResponse } from '@/types/response'
-import type { ISegmentModel } from '@/pages/home/interface'
+import { jobApi, segmentApi } from '@/services/api'
+import type { ISegmentModel } from '@/types/job'
 import type { ISegmentRequestSheetProps } from '../interface'
 
 const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
@@ -35,7 +34,7 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
     setIsLoadingModels(true)
     setErrorMessage('')
     try {
-      const { data } = await apiClient.get<ApiResponse<{ models: ISegmentModel[] }>>('/segment/models')
+      const data = await segmentApi.listModels()
       if (data.success) {
         setModels(data.data.models)
         setSelectedModelId((currentModelId) => currentModelId || data.data.models[0]?.model_id || '')
@@ -63,14 +62,12 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
   }, [fetchModels, isLoadingModels, models.length])
 
   const submitSegment = useCallback(async () => {
-    if (!selectedModelId || isSubmitting) {
-      return
-    }
+    if (!selectedModelId || isSubmitting) return
 
     setIsSubmitting(true)
     setErrorMessage('')
     try {
-      const { data } = await apiClient.post<ApiResponse<{ job_id: string }>>('/job/', {
+      const data = await jobApi.create({
         job_type: 'segment',
         model_id: selectedModelId,
         sequence_id: sequenceId,
@@ -128,7 +125,9 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
             onChange={(event) => setSelectedModelId(event.currentTarget.value)}
             value={selectedModelId}
           >
-            {models.length === 0 && <option value="">{isLoadingModels ? 'Loading models…' : 'No models available'}</option>}
+            {models.length === 0 && (
+              <option value="">{isLoadingModels ? 'Loading models…' : 'No models available'}</option>
+            )}
             {models.map((model) => (
               <option key={model.model_id} value={model.model_id}>{model.name}</option>
             ))}
@@ -147,7 +146,12 @@ const SegmentRequestSheet: React.FC<ISegmentRequestSheetProps> = ({
         </div>
         <SheetFooter className="border-t border-slate-100 sm:flex-row sm:justify-end">
           <SheetClose asChild>
-            <Button className="cursor-pointer border-slate-200 text-slate-600 hover:bg-slate-50" disabled={isSubmitting} type="button" variant="outline">
+            <Button
+              className="cursor-pointer border-slate-200 text-slate-600 hover:bg-slate-50"
+              disabled={isSubmitting}
+              type="button"
+              variant="outline"
+            >
               Cancel
             </Button>
           </SheetClose>

@@ -1,46 +1,57 @@
-import type { JobStatus } from '@/pages/home/interface'
+import type { JobStatus } from '@/types/job'
 import type { ResourceStatus } from '@/types/resource'
 
+export const formatDuration = (durationInSeconds: number): string => {
+  const totalSeconds = Math.round(durationInSeconds)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
 
-export const formatDuration = (durationInSeconds: number) => {
-    const totalSeconds = Math.round(durationInSeconds)
-    const minutes = Math.floor(totalSeconds / 60)
-    const seconds = totalSeconds % 60
-
-    return `${minutes}:${String(seconds).padStart(2, '0')}`
+  return `${minutes}:${String(seconds).padStart(2, '0')}`
 }
 
 export const formatDateTime = (dateStr?: string): string => {
-    if (!dateStr) return 'Date unavailable'
-    const date = new Date(dateStr)
-    const day = String(date.getDate()).padStart(2, '0');
-    const month = String(date.getMonth() + 1).padStart(2, '0'); // มกราคม = 0 ต้อง +1 เสมอ
-    const year = date.getFullYear();
+  if (!dateStr) return 'Date unavailable'
+  const date = new Date(dateStr)
+  if (Number.isNaN(date.getTime())) return 'Date unavailable'
+  const day = String(date.getDate()).padStart(2, '0')
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const year = date.getFullYear()
 
-    return `${day}/${month}/${year}`
+  return `${day}/${month}/${year}`
+}
+
+export const formatCoord = (value?: number): string => {
+  if (typeof value !== 'number' || Number.isNaN(value)) return '—'
+  return value.toFixed(6)
+}
+
+export const formatMetric = (value?: number): string => {
+  if (typeof value !== 'number' || Number.isNaN(value)) return '—'
+  return value.toFixed(3)
 }
 
 export const getStatusBadgeColor = (status: ResourceStatus): string => {
-    switch (status) {
-        case 'Ready':
-        case 'Not Segmented':
-            return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-        case 'Processing': return 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
-        case 'Segmented': return 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
-    }
+  switch (status) {
+    case 'Not Segmented':
+      return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+    case 'Processing':
+      return 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
+    case 'Segmented':
+      return 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
+  }
 }
 
 export const getJobStatusBadgeColor = (status: JobStatus): string => {
-    switch (status) {
-        case 'Cancelling':
-        case 'Queued':
-            return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-        case 'Cancelled':
-        case 'Failed':
-            return 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
-        case 'Completed':
-            return 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
-        case 'Running':
-            return 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
-    }
+  switch (status) {
+    case 'Cancelling':
+    case 'Queued':
+      return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+    case 'Cancelled':
+    case 'Failed':
+      return 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
+    case 'Completed':
+      return 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
+    case 'Running':
+      return 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
+  }
 }

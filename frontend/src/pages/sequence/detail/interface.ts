@@ -1,4 +1,4 @@
-import type { ISequence, ITimestampEntry } from '@/pages/home/interface'
+import type { ISequence, ITimestampEntry } from '@/types/sequence'
 
 export interface ISequenceMetadataSectionProps {
   sequence: ISequence

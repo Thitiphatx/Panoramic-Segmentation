@@ -2,13 +2,13 @@ import type React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
+import { JOB_FINISHED_EVENT } from '@/hooks/use-job-queue'
+import { getResourceUrl } from '@/lib/resource-url'
+import { sequenceApi } from '@/services/api'
+import type { ISequence, ITimestampEntry } from '@/types/sequence'
 import FrameDetailSection from './sections/FrameDetailSection'
 import MultiCameraPlayerSection from './sections/MultiCameraPlayerSection'
 import SequenceMetadataSection from './sections/SequenceMetadataSection'
-import { apiClient } from '@/lib/api-client'
-import { getResourceUrl } from '@/lib/resource-url'
-import type { ISequence, ITimestampEntry } from '@/pages/home/interface'
-import type { ApiResponse } from '@/types/response'
 
 const findClosestTimestampEntry = (
   entries: ITimestampEntry[],
@@ -44,38 +44,39 @@ const SequenceDetailPage: React.FC = () => {
   const [isLoadingTimestamps, setIsLoadingTimestamps] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
 
-  const fetchSequence = useCallback(async () => {
-    setFetchError(null)
-    try {
-      const { data } = await apiClient.get<ApiResponse<ISequence>>(
-        `/sequence/${encodeURIComponent(sequenceId)}`,
-      )
-      if (data.success) {
-        setSequence({
-          ...data.data,
-          status: data.data.status ?? 'Ready',
-          info: data.data.info ?? {},
-        })
-      } else {
-        setFetchError(data.error)
-      }
-    } catch {
-      setFetchError('Could not load this sequence')
-    } finally {
-      setIsLoading(false)
-    }
+  const fetchSequence = useCallback(() => {
+    void sequenceApi
+      .get(sequenceId)
+      .then((data) => {
+        if (data.success) {
+          setFetchError(null)
+          setSequence({
+            ...data.data,
+            status: data.data.status ?? 'Not Segmented',
+            info: data.data.info ?? {},
+          })
+        } else {
+          setFetchError(data.error)
+        }
+      })
+      .catch(() => {
+        setFetchError('Could not load this sequence')
+      })
+      .finally(() => {
+        setIsLoading(false)
+      })
   }, [sequenceId])
 
   useEffect(() => {
-    void Promise.resolve().then(fetchSequence)
+    fetchSequence()
   }, [fetchSequence])
 
   useEffect(() => {
     const handleJobFinished = () => {
-      void fetchSequence()
+      fetchSequence()
     }
-    window.addEventListener('segmentation-job-finished', handleJobFinished)
-    return () => window.removeEventListener('segmentation-job-finished', handleJobFinished)
+    window.addEventListener(JOB_FINISHED_EVENT, handleJobFinished)
+    return () => window.removeEventListener(JOB_FINISHED_EVENT, handleJobFinished)
   }, [fetchSequence])
 
   const timestampsPath = useMemo(() => {
@@ -128,14 +129,12 @@ const SequenceDetailPage: React.FC = () => {
   }, [timestampsPath])
 
   const handleSegmentSubmitted = useCallback(() => {
-    setSequence((current) =>
-      current ? { ...current, status: 'Processing' } : current,
-    )
+    setSequence((current) => (current ? { ...current, status: 'Processing' } : current))
   }, [])
 
   const activeEntry = useMemo(
-    () => findClosestTimestampEntry(timestamps, currentTime),
-    [currentTime, timestamps],
+    () => (timestampsPath ? findClosestTimestampEntry(timestamps, currentTime) : null),
+    [currentTime, timestamps, timestampsPath],
   )
 
   return (
