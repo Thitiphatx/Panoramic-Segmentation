@@ -3,8 +3,8 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Pause, Play } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { CAMERAS, PLAYBACK_RATES } from '@/constants/segmentation'
-import { getResourceUrl } from '@/lib/resource-url'
+import { CAMERAS } from '@/constants/segmentation'
+import { getResourceUrl } from "@/utils/utils"
 import { formatDuration } from '@/utils/formatter'
 import type { IMultiCameraPlayerSectionProps } from '../interface'
 
@@ -17,7 +17,6 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
   const [duration, setDuration] = useState(0)
   const [overlayOpacity, setOverlayOpacity] = useState(55)
   const [showOverlay, setShowOverlay] = useState(true)
-  const [playbackRate, setPlaybackRate] = useState<number>(1)
 
   const rawVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({})
   const resultVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({})
@@ -53,13 +52,9 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
   const playTogether = useCallback(async (videos: HTMLVideoElement[], actionId: number) => {
     await waitForVideos(videos, 'canplay')
     if (actionId !== actionIdRef.current || !playingIntentRef.current) return
-    for (const video of videos) {
-      video.defaultPlaybackRate = playbackRate
-      video.playbackRate = playbackRate
-    }
     await Promise.allSettled(videos.map((video) => video.play()))
     if (actionId === actionIdRef.current && playingIntentRef.current) setIsPlaying(true)
-  }, [playbackRate, waitForVideos])
+  }, [waitForVideos])
 
   const isSegmented = sequence.status === 'Segmented'
   const fps = sequence.info?.fps && sequence.info.fps > 0 ? sequence.info.fps : 10
@@ -133,13 +128,13 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
     const actionId = actionIdRef.current
     playingIntentRef.current = true
 
-    for (const video of videos) video.playbackRate = playbackRate
     await waitForVideos(videos, 'seeked')
     await playTogether(videos, actionId)
-  }, [currentTime, getAllVideos, isPlaying, playbackRate, playTogether, syncAllToTime, waitForVideos])
+  }, [currentTime, getAllVideos, isPlaying, playTogether, syncAllToTime, waitForVideos])
 
   const handleStepFrame = useCallback((direction: -1 | 1) => {
     if (isPlaying) {
+      playingIntentRef.current = false
       for (const video of getAllVideos()) {
         video.pause()
       }
@@ -149,14 +144,6 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
     const baseTime = master ? master.currentTime : currentTime
     syncAllToTime(baseTime + direction / fps)
   }, [currentTime, fps, getAllVideos, isPlaying, syncAllToTime])
-
-  const handleRateChange = useCallback((nextRate: number) => {
-    setPlaybackRate(nextRate)
-    for (const video of getAllVideos()) {
-      video.defaultPlaybackRate = nextRate
-      video.playbackRate = nextRate
-    }
-  }, [getAllVideos])
 
   const handleMasterTimeUpdate = useCallback(() => {
     const master = rawVideoRefs.current['00']
@@ -220,7 +207,7 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
 
         <div className="flex flex-wrap items-center gap-3">
           <Button
-            className="h-8 cursor-pointer gap-1.5 border-slate-200 text-xs text-slate-700 hover:bg-slate-50"
+            className="h-8 gap-1.5 border-slate-200 text-xs text-slate-700 hover:bg-slate-50"
             disabled={!isSegmented}
             onClick={() => setShowOverlay((prev) => !prev)}
             size="sm"
@@ -234,7 +221,7 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
             <span>Opacity</span>
             <input
               aria-label="Segmentation overlay opacity"
-              className="h-1.5 w-24 cursor-pointer accent-cyan-700"
+              className="h-1.5 w-24 accent-cyan-700"
               disabled={!isSegmented || !showOverlay}
               max={100}
               min={0}
@@ -312,12 +299,12 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-        <Card className="mx-auto max-w-[1440px] rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-[0_-4px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
+        <Card className="mx-auto max-w-360 rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-[0_-4px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-1.5">
+            <div className="flex justify-center items-center gap-1.5">
               <Button
                 aria-label="Previous frame"
-                className="size-9 cursor-pointer border-slate-200 text-slate-700 hover:bg-slate-50"
+                className="size-9 border-slate-200 text-slate-700 hover:bg-slate-50"
                 onClick={() => handleStepFrame(-1)}
                 size="icon"
                 type="button"
@@ -327,7 +314,7 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
               </Button>
               <Button
                 aria-label={isPlaying ? 'Pause all cameras' : 'Play all cameras'}
-                className="h-9 cursor-pointer gap-1.5 bg-cyan-700 px-4 text-white hover:bg-cyan-800"
+                className="h-9 gap-1.5 bg-cyan-700 px-4 text-white hover:bg-cyan-800"
                 onClick={() => void handleTogglePlay()}
                 type="button"
               >
@@ -335,7 +322,7 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
               </Button>
               <Button
                 aria-label="Next frame"
-                className="size-9 cursor-pointer border-slate-200 text-slate-700 hover:bg-slate-50"
+                className="size-9 border-slate-200 text-slate-700 hover:bg-slate-50"
                 onClick={() => handleStepFrame(1)}
                 size="icon"
                 type="button"
@@ -351,7 +338,7 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
               </span>
               <input
                 aria-label="Seek all camera videos"
-                className="h-1.5 flex-1 cursor-pointer accent-cyan-700"
+                className="h-1.5 flex-1 accent-cyan-700"
                 max={duration || 0}
                 min={0}
                 onChange={(event) => syncAllToTime(Number(event.target.value))}
@@ -362,25 +349,6 @@ const MultiCameraPlayerSection: React.FC<IMultiCameraPlayerSectionProps> = ({
               <span className="w-12 text-xs tabular-nums text-slate-400">
                 {formatDuration(duration)}
               </span>
-            </div>
-
-            <div className="flex items-center gap-1">
-              {PLAYBACK_RATES.map((rate) => (
-                <Button
-                  className={`h-8 cursor-pointer px-2.5 text-xs ${
-                    playbackRate === rate
-                      ? 'bg-cyan-700 text-white hover:bg-cyan-800'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                  key={rate}
-                  onClick={() => handleRateChange(rate)}
-                  size="sm"
-                  type="button"
-                  variant={playbackRate === rate ? 'default' : 'outline'}
-                >
-                  {rate}x
-                </Button>
-              ))}
             </div>
           </div>
         </Card>

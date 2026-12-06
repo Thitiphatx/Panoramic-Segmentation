@@ -6,10 +6,10 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
-import { useJobQueue } from '@/hooks/use-job-queue'
 import { toast } from '@/lib/toast'
 import { jobApi } from '@/services/api'
 import { getJobStatusBadgeColor } from '@/utils/formatter'
+import { useJobQueue } from '@/hooks/use-job-queue'
 
 const JobQueueSection: React.FC = () => {
   const { jobs, isLoading, isConnected } = useJobQueue()
@@ -37,8 +37,8 @@ const JobQueueSection: React.FC = () => {
     }
   }, [])
 
-  return (
-    <div className="fixed bottom-5 right-5 z-50 flex w-[min(420px,calc(100vw-2.5rem))] flex-col items-end gap-2 sm:bottom-7 sm:right-7">
+  return (jobs.length === 0 ? (<></>) :
+    <div className="fixed bottom-32 right-3 z-50 flex w-[min(420px,calc(100vw-2.5rem))] flex-col items-end gap-2 sm:bottom-24 sm:right-6">
       {isExpanded && (
         <Card className="w-full overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 shadow-xl" id="job-queue-panel">
           <CardHeader className="flex flex-col justify-between gap-2 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:px-6">

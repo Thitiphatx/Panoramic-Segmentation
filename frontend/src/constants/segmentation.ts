@@ -4,8 +4,6 @@ export const CAMERAS = [
   { id: '03', label: 'Camera 03', subtitle: 'Fisheye Right (Undistorted)' },
 ] as const
 
-export const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const
-
 const CITYSCAPES_CLASS_IDS: Record<string, number> = {
   road: 0,
   sidewalk: 1,

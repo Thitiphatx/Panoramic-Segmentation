@@ -12,7 +12,7 @@ class Settings:
     s3_bucket: str = os.getenv("S3_BUCKET", "pano-segment")
     model_dir: Path = Path(os.getenv(
         "MODEL_DIR",
-        str(Path(__file__).resolve().parent / "data" / "segforme-cityscapes-1024-1024"),
+        str(Path(__file__).resolve().parent / "data" / "segformer-cityscapes-1024-1024"),
     ))
     calibration_dir: Path = Path(os.getenv(
         "CALIBRATION_DIR",

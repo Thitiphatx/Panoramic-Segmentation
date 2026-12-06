@@ -1,8 +1,8 @@
-import type React from 'react'
-import { useMemo } from 'react'
 import { Card } from '@/components/ui/card'
 import { getClassColor } from '@/constants/segmentation'
 import { formatCoord, formatMetric } from '@/utils/formatter'
+import type React from 'react'
+import { useMemo } from 'react'
 import type { IFrameDetailSectionProps } from '../interface'
 import MetadataItem from './MetadataItem'
 
@@ -60,9 +60,12 @@ const FrameDetailSection: React.FC<IFrameDetailSectionProps> = ({
 
             {sortedClasses.length > 0 && (
               <div className="mt-6 border-t border-slate-100 pt-5">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-                  Detected Classes
-                </p>
+                <div className='flex justify-between items-center'>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                    Detected Classes
+                  </p>
+                  {/* <Button><Download /> Export as CSV</Button> */}
+                </div>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {sortedClasses.map(([className, percentage]) => (
                     <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2.5" key={className}>

@@ -1,19 +1,19 @@
 import type React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
-import { JOB_FINISHED_EVENT, useJobQueue } from '@/hooks/use-job-queue'
 import { toast } from '@/lib/toast'
 import { jobApi, sequenceApi } from '@/services/api'
 import type { ISequence } from '@/types/sequence'
 import SequenceOverviewSection from './sections/SequenceOverviewSection'
 import SequenceTableSection from './sections/SequenceTableSection'
+import { useJobQueue } from '@/hooks/use-job-queue'
 
 const HomePage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [sequences, setSequences] = useState<ISequence[]>([])
   const [isSubmittingStorageSync, setIsSubmittingStorageSync] = useState(false)
   const [storageSyncError, setStorageSyncError] = useState('')
-  const { isStorageSyncActive, error: queueError } = useJobQueue()
+  const { isStorageSyncActive, error: queueError, lastFinishedAt } = useJobQueue()
 
   const fetchSequences = useCallback(() => {
     void sequenceApi
@@ -55,16 +55,13 @@ const HomePage: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    void fetchSequences()
+    fetchSequences()
   }, [fetchSequences])
 
   useEffect(() => {
-    const handleJobFinished = () => {
-      void fetchSequences()
-    }
-    window.addEventListener(JOB_FINISHED_EVENT, handleJobFinished)
-    return () => window.removeEventListener(JOB_FINISHED_EVENT, handleJobFinished)
-  }, [fetchSequences])
+    if (!lastFinishedAt) return
+    fetchSequences()
+  }, [fetchSequences, lastFinishedAt])
 
   return (
     <main aria-busy={isLoading} className="mx-auto max-w-360 px-5 py-7 sm:px-8 sm:py-9 xl:px-10">

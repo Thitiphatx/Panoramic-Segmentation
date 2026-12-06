@@ -24,3 +24,12 @@ export interface ISegmentModel {
   model_id: string
   name: string
 }
+
+export interface IJobQueueState {
+  jobs: IJob[]
+  isLoading: boolean
+  isConnected: boolean
+  isStorageSyncActive: boolean
+  error: string
+  lastFinishedAt: number | null
+}

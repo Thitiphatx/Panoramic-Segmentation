@@ -2,13 +2,13 @@ import type React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
-import { JOB_FINISHED_EVENT } from '@/hooks/use-job-queue'
-import { getResourceUrl } from '@/lib/resource-url'
+import { getResourceUrl } from "@/utils/utils"
 import { sequenceApi } from '@/services/api'
 import type { ISequence, ITimestampEntry } from '@/types/sequence'
 import FrameDetailSection from './sections/FrameDetailSection'
 import MultiCameraPlayerSection from './sections/MultiCameraPlayerSection'
 import SequenceMetadataSection from './sections/SequenceMetadataSection'
+import { useJobQueue } from '@/hooks/use-job-queue'
 
 const findClosestTimestampEntry = (
   entries: ITimestampEntry[],
@@ -37,6 +37,7 @@ const findClosestTimestampEntry = (
 
 const SequenceDetailPage: React.FC = () => {
   const { sequenceId = '' } = useParams()
+  const { lastFinishedAt } = useJobQueue()
   const [sequence, setSequence] = useState<ISequence | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
@@ -72,12 +73,9 @@ const SequenceDetailPage: React.FC = () => {
   }, [fetchSequence])
 
   useEffect(() => {
-    const handleJobFinished = () => {
-      fetchSequence()
-    }
-    window.addEventListener(JOB_FINISHED_EVENT, handleJobFinished)
-    return () => window.removeEventListener(JOB_FINISHED_EVENT, handleJobFinished)
-  }, [fetchSequence])
+    if (!lastFinishedAt) return
+    fetchSequence()
+  }, [fetchSequence, lastFinishedAt])
 
   const timestampsPath = useMemo(() => {
     if (sequence?.status !== 'Segmented') return ''

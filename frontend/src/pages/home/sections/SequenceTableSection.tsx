@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { getResourceUrl } from '@/lib/resource-url'
+import { getResourceUrl } from "@/utils/utils"
 import { formatDateTime, formatDuration, getStatusBadgeColor } from '@/utils/formatter'
 import type { ISequenceTableSectionProps } from '../interface'
 
