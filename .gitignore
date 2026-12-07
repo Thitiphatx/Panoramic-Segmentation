@@ -42,11 +42,9 @@ build/
 /datasets/*
 training/models/*
 worker/src/worker/data
+worker/cache
 
 # Local environment files and secrets
 .env
 .env.*
 !.env.example
-
-
-worker_cache

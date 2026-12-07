@@ -20,6 +20,7 @@ export interface ISequenceInfo {
 export interface ISequence {
   id: string
   status: ResourceStatus
+  csv?: string
   preview: string
   info: ISequenceInfo
 }

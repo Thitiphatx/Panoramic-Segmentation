@@ -28,4 +28,5 @@ export interface IFrameDetailSectionProps {
   isSegmented: boolean
   isLoadingTimestamps: boolean
   activeEntry: ITimestampEntry | null
+  sequence: ISequence
 }

@@ -168,6 +168,7 @@ const SequenceDetailPage: React.FC = () => {
               activeEntry={activeEntry}
               isLoadingTimestamps={isLoadingTimestamps}
               isSegmented={sequence.status === 'Segmented'}
+              sequence={sequence}
             />
           </>
         )}

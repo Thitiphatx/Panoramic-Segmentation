@@ -29,5 +29,6 @@ class SequenceInfo(BaseModel):
 class SequenceResponse(BaseModel):
     id: str
     status: SequenceStatus
+    csv: str = ""
     preview: str
     info: SequenceInfo

@@ -1,3 +1,4 @@
+import { CITYSCAPES_CLASS_COLORS, CITYSCAPES_CLASS_IDS } from '@/constants/segmentation'
 import type { JobStatus } from '@/types/job'
 import type { ResourceStatus } from '@/types/resource'
 
@@ -54,4 +55,25 @@ export const getJobStatusBadgeColor = (status: JobStatus): string => {
     case 'Running':
       return 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
   }
+}
+export const getClassColor = (className: string, colors?: Record<string, string>): string => {
+  if (colors?.[className]) return colors[className]
+
+  const normalizedName = className.toLowerCase()
+  const mappedColor = CITYSCAPES_CLASS_COLORS[normalizedName]
+  if (mappedColor) return mappedColor
+
+  const classId = Number(normalizedName.match(/^class_(\d+)$/)?.[1])
+  if (!Number.isInteger(classId) || classId < 0) return '#64748b'
+
+  if (classId in CITYSCAPES_CLASS_IDS) {
+    const classNameForId = Object.keys(CITYSCAPES_CLASS_IDS).find(
+      (name) => CITYSCAPES_CLASS_IDS[name] === classId
+    )
+    if (classNameForId) return CITYSCAPES_CLASS_COLORS[classNameForId]
+  }
+
+  const channels = [37, 67, 97].map((multiplier) => ((classId * multiplier) % 256).toString(16).padStart(2, '0')
+  )
+  return `#${channels.join('')}`
 }

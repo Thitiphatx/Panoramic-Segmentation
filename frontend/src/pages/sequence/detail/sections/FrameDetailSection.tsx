@@ -1,20 +1,48 @@
 import { Card } from '@/components/ui/card'
-import { getClassColor } from '@/constants/segmentation'
-import { formatCoord, formatMetric } from '@/utils/formatter'
+import { formatCoord, formatMetric, getClassColor } from '@/utils/formatter'
 import type React from 'react'
-import { useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { IFrameDetailSectionProps } from '../interface'
 import MetadataItem from './MetadataItem'
+import { Download } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { apiClient } from '@/lib/api-client'
+import type { ApiResponse } from '@/types/response'
+import { getResourceUrl } from '@/utils/utils'
 
 const FrameDetailSection: React.FC<IFrameDetailSectionProps> = ({
   isSegmented,
   isLoadingTimestamps,
   activeEntry,
+  sequence
 }) => {
+  const [isLoading, setIsLoading] = useState<boolean>(false)
+
+  const isExportDisable = useMemo(()=> (isLoading || sequence.status !== 'Segmented'), [isLoading, sequence.csv])
+
   const sortedClasses = useMemo(() => {
     if (!activeEntry?.classes) return []
     return Object.entries(activeEntry.classes).sort(([, a], [, b]) => b - a)
   }, [activeEntry])
+
+  const handleExportCSV = useCallback(async () => {
+    try {
+      setIsLoading(true)
+      let path = sequence.csv;
+      if (!path) {
+        const { data } = await apiClient<ApiResponse<string>>(`/sequence/${sequence.id}/csv`);
+        if (data.success) {
+          path = data.data
+        }
+      }
+      const fullUrl = getResourceUrl(path)
+      window.open(fullUrl, "_blank")
+    } catch {
+      //
+    } finally {
+      setIsLoading(false)
+    }
+  }, [sequence.csv, sequence.id])
 
   return (
     <section aria-labelledby="frame-detail-heading">
@@ -64,7 +92,7 @@ const FrameDetailSection: React.FC<IFrameDetailSectionProps> = ({
                   <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                     Detected Classes
                   </p>
-                  {/* <Button><Download /> Export as CSV</Button> */}
+                  <Button onClick={handleExportCSV} disabled={isExportDisable}><Download /> {isExportDisable ? "Require Segmentation" : "Export as CSV"}</Button>
                 </div>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {sortedClasses.map(([className, percentage]) => (

@@ -1,12 +1,10 @@
 from minio import Minio
-
+from io import BytesIO
 from src.core.config import settings
 from src.utils import paths
 
 
 class StorageService:
-    """Read-only S3/MinIO resource access for HTTP streaming."""
-
     def __init__(self, client: Minio, bucket: str = settings.s3_bucket) -> None:
         self._client = client
         self._bucket = bucket
@@ -25,4 +23,13 @@ class StorageService:
             object_path,
             offset=offset,
             length=length,
+        )
+    def put_resource(self, path: str, data: BytesIO, length: int, content_type: str):
+        object_path = paths.validate_resource_path(path, self._bucket)
+        return self._client.put_object(
+            self._bucket,
+            object_path,
+            data,
+            length,
+            content_type
         )
