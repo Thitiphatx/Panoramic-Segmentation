@@ -1,34 +1,45 @@
-export type SequenceStatus = 'Ready' | 'Processing' | 'Segmented'
+import type { ResourceStatus } from './resource'
 
-export type SequenceScene = 'city' | 'overcast' | 'sunset'
+export interface ISequenceCameraInfo {
+  raw_video?: string
+  result_video?: string
+  timestamps?: string
+  frame_count?: number
+}
 
-export interface ISequenceItem {
+export interface ISequenceInfo {
+  date?: string
+  address?: string
+  frame_count?: number
+  duration?: number
+  fps?: number
+  model_id?: string
+  cameras?: Record<string, ISequenceCameraInfo>
+}
+
+export interface ISequence {
   id: string
-  preview?: string
-  date: string
-  status: SequenceStatus
-  frame: number
-  duration: number
-}
-
-export interface ISequence extends Omit<ISequenceItem, 'frame' | 'duration'> {
-  frames: number
-  duration: string
-  storage: string
-  camera?: string
-  weather?: string
-  scene?: SequenceScene
-}
-
-export interface ISequenceMetadata {
+  status: ResourceStatus
+  csv?: string
   preview: string
-  date: string
-  status: SequenceStatus
-  frame: number
-  duration: number
+  info: ISequenceInfo
 }
 
-export interface ISequenceRecord {
-  id: string
-  metadata_: ISequenceMetadata
+export interface ITimestampEntry {
+  frame_id: string
+  frame_index: number
+  timestamp: number
+  date: string
+  gps: {
+    lat?: number
+    lon?: number
+    alt?: number
+    roll?: number
+    pitch?: number
+    yaw?: number
+    [key: string]: number | string | undefined
+  }
+  most_found_class: string
+  classes: Record<string, number>
+  class_colors?: Record<string, string>
 }

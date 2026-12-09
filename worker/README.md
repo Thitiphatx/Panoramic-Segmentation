@@ -1,35 +1,41 @@
-# Segmentation worker
+# Segmentation Worker
 
-The worker consumes sequence segmentation job IDs from Redis `job_queue`. Jobs
-are Redis hashes named `job:<id>` with `status=pending`, `model_id`, and
-`sequence_id`. The worker atomically claims pending jobs, records progress,
-then marks each job `completed` or `failed`.
+`worker` scans Redis `job:{id}` hashes for queued work and dispatches by `type` (`storage` or `segment`). Storage sync encodes cameras `00`, `02`, and `03` as `raw.mp4` (undistorting fisheye cameras `02` and `03` with bundled calibration files), reverse-geocodes each sequence's preview coordinate once, and upserts sequence metadata in PostgreSQL. Segmentation reads each camera's `raw.mp4`, runs SegFormer inference with atomic disk frame caching, and uploads `result.mp4` and `timestamps.json` to MinIO.
 
-## Structure
+## Run
 
-- `src/main.py` configures logging and starts the worker.
-- `src/core/` contains environment-backed settings and Redis, database, and
-  object-storage client construction.
-- `src/workers/segmentation_worker.py` waits for Redis and polls the job queue.
-- `src/services/job_service.py` claims jobs and processes their frames.
-- `src/inferer/`, `src/core/transformer.py`, and `src/models.py` provide model
-  inference, mask utilities, and database models.
+From this directory, install dependencies and start the worker:
 
-It loads the sequence frames from PostgreSQL, downloads each raw frame from
-MinIO, runs the selected local SegFormer model, colorizes the predicted class
-mask, uploads a PNG, inserts or updates its class coverage in `fameresult`, and
-writes the MinIO object path to the matching `frame.metadata.path.segmented`.
+```bash
+uv sync
+uv run worker
+```
+
+The local model directory should contain `b0` through `b5`, each with its Hugging Face config, processor config, and weights. By default it uses `src/worker/data/segforme-cityscapes-1024-1024`.
 
 ## Configuration
 
-Provide `REDIS_HOST` and `S3_ENDPOINT`, plus either `DATABASE_URL` or the
-`POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` values.
-Optional settings are
-`REDIS_PORT` (6379), `REDIS_USERNAME`, `REDIS_PASSWORD`, `S3_ACCESS_KEY`,
-`S3_SECRET_KEY`, `S3_USE_SSL`, `S3_BUCKET` (`panoramic-segmentation`),
-`MODEL_DIR` (defaults to `src/models/segforme-cityscapes-1024-1024`), and
-`WORKER_POLL_SECONDS` (2). The image contains local B0 through B5 weights.
+Required database values are either `DATABASE_URL` or all of `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`.
 
-Run `python src/main.py` from this directory. PyTorch is supplied by the base
-image; `requirements.txt` installs the PostgreSQL, Redis, MinIO, image, and
-Transformers dependencies.
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `REDIS_HOST` | `localhost` | Redis server |
+| `REDIS_PORT` | `6379` | Redis port |
+| `REDIS_USERNAME` | unset | Optional Redis ACL username |
+| `REDIS_PASSWORD` | `redis-dev-password` | Redis password |
+| `REDIS_RETRY_SECONDS` | `5` | Delay before retrying unavailable Redis |
+| `WORKER_POLL_SECONDS` | `2` | Queue polling interval |
+| `S3_ENDPOINT` | `localhost:9000` | MinIO/S3 endpoint |
+| `S3_ACCESS_KEY` | `minioadmin` | Object storage access key |
+| `S3_SECRET_KEY` | `minioadmin` | Object storage secret |
+| `S3_USE_SSL` | `false` | Enable HTTPS for object storage |
+| `S3_BUCKET` | `pano-segment` | Bucket containing raw and result objects |
+| `MODEL_DIR` | bundled model directory | Parent directory containing `b0` … `b5` |
+| `CALIBRATION_DIR` | bundled calibration directory | Directory containing `image_02.yaml` and `image_03.yaml` |
+| `WORKER_CACHE_DIR` | `/workspace/cache` | Persistent local cache for per-frame segmentation results |
+| `VIDEO_FPS` | `10` | Frame rate used for `raw.mp4` and `result.mp4` |
+| `GEOCODE_ENABLED` | `true` | Resolve sequence `address` once from preview OXTS coordinates |
+| `GEOCODE_TIMEOUT_SECONDS` | `5` | Timeout for Nominatim reverse-geocoding requests |
+| `LOG_LEVEL` | `INFO` | Python log level |
+
+Jobs use the statuses `Queued`, `Running`, `Cancelling`, `Completed`, `Cancelled`, and `Failed`. Cancellation is checked between frames via `status == "Cancelling"`. On startup, interrupted `Running` jobs are requeued automatically, `Cancelling` jobs are marked `Cancelled`, and terminal job hashes expire after five minutes.

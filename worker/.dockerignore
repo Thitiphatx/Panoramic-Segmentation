@@ -1,7 +1,0 @@
-uv.lock
-README.md
-pyproject.toml
-.python-version
-/.venv
-/src/.venv
-__pycache__/

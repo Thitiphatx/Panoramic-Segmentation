@@ -1,220 +1,179 @@
 import type React from 'react'
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
-import FrameGridSection from './sections/FrameGridSection'
-import FrameViewerSection from './sections/FrameViewerSection'
+import { getResourceUrl } from "@/utils/utils"
+import { sequenceApi } from '@/services/api'
+import type { ISequence, ITimestampEntry } from '@/types/sequence'
+import FrameDetailSection from './sections/FrameDetailSection'
+import MultiCameraPlayerSection from './sections/MultiCameraPlayerSection'
 import SequenceMetadataSection from './sections/SequenceMetadataSection'
-import { sequences } from '@/data/sequences'
-import type { FrameViewMode, IFrameRecord } from './interface'
-import { apiClient } from '@/lib/api-client'
-import type { ApiResponse } from '@/types/response'
-import type { ISequenceFrameRecord } from '@/types/frame'
-import type { ISequenceRecord, SequenceStatus } from '@/types/sequence'
+import { useJobQueue } from '@/hooks/use-job-queue'
 
-const FRAME_PAGE_SIZE = 48
-const PLAYBACK_INTERVAL_MS = 100
+const findClosestTimestampEntry = (
+  entries: ITimestampEntry[],
+  targetTime: number,
+): ITimestampEntry | null => {
+  if (entries.length === 0) return null
+
+  let low = 0
+  let high = entries.length - 1
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (entries[mid].timestamp < targetTime) {
+      low = mid + 1
+    } else {
+      high = mid
+    }
+  }
+
+  if (low === 0) return entries[0]
+  const prev = entries[low - 1]
+  const curr = entries[low]
+  return Math.abs(targetTime - prev.timestamp) <= Math.abs(curr.timestamp - targetTime)
+    ? prev
+    : curr
+}
 
 const SequenceDetailPage: React.FC = () => {
   const { sequenceId = '' } = useParams()
-  const [selectedFrameIndex, setSelectedFrameIndex] = useState(0)
-  const [frameViewMode, setFrameViewMode] = useState<FrameViewMode>('raw')
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [framePage, setFramePage] = useState(1)
-  const [frames, setFrames] = useState<IFrameRecord[]>([])
+  const { lastFinishedAt } = useJobQueue()
+  const [sequence, setSequence] = useState<ISequence | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
-  const [sequenceStatus, setSequenceStatus] = useState<SequenceStatus>('Ready')
+  const [timestamps, setTimestamps] = useState<ITimestampEntry[]>([])
+  const [isLoadingTimestamps, setIsLoadingTimestamps] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
 
-  const sequence = useMemo(() => {
-    const knownSequence = sequences.find((sequenceItem) => sequenceItem.id === sequenceId)
-    if (knownSequence) {
-      return { ...knownSequence, frames: frames.length, status: sequenceStatus }
-    }
-    if (frames.length === 0) {
-      return undefined
-    }
-    return {
-      id: sequenceId,
-      date: '—',
-      frames: frames.length,
-      duration: '—',
-      storage: '—',
-      status: sequenceStatus,
-      camera: 'Image 00 · Stereo pair',
-      weather: '—',
-      scene: 'city' as const,
-    }
-  }, [frames.length, sequenceId, sequenceStatus])
-
-  const fetchFrames = useCallback(() => {
-    setFetchError(null)
-    apiClient
-      .get<ApiResponse<ISequenceFrameRecord[]>>(`/sequence/${encodeURIComponent(sequenceId)}`)
-      .then(({ data }) => {
+  const fetchSequence = useCallback(() => {
+    void sequenceApi
+      .get(sequenceId)
+      .then((data) => {
         if (data.success) {
-          const sequenceFrames = [...data.data]
-            .sort((firstFrame, secondFrame) => firstFrame.id.localeCompare(secondFrame.id))
-            .map((frame, frameIndex) => ({
-            frameIndex,
-            frameId: frame.id,
-            status: frame.metadata_.status?.toLowerCase() === 'processing' ? 'processing' as const : frame.metadata_.path?.segmented ? 'segmented' as const : 'unsegmented' as const,
-            apiStatus: frame.metadata_.status,
-            date: frame.metadata_.date,
-            timestamp: frame.metadata_.date ?? '—',
-            gps: frame.metadata_.gps,
-            rawImageUrl: frame.metadata_.path?.raw,
-            segmentedImageUrl: frame.metadata_.path?.segmented || undefined,
-            }))
-          setFrames(sequenceFrames)
-          setSelectedFrameIndex(0)
-          setFramePage(1)
+          setFetchError(null)
+          setSequence({
+            ...data.data,
+            status: data.data.status ?? 'Not Segmented',
+            info: data.data.info ?? {},
+          })
         } else {
           setFetchError(data.error)
         }
       })
-      .catch(() => setFetchError('Could not load frames for this sequence'))
-      .finally(() => setIsLoading(false))
+      .catch(() => {
+        setFetchError('Could not load this sequence')
+      })
+      .finally(() => {
+        setIsLoading(false)
+      })
   }, [sequenceId])
 
-  const fetchSequenceStatus = useCallback(async () => {
-    try {
-      const { data } = await apiClient.get<ApiResponse<ISequenceRecord[]>>('/sequence')
-      if (data.success) {
-        const currentSequence = data.data.find((item) => item.id === sequenceId)
-        if (currentSequence?.metadata_.status) {
-          setSequenceStatus(currentSequence.metadata_.status)
+  useEffect(() => {
+    fetchSequence()
+  }, [fetchSequence])
+
+  useEffect(() => {
+    if (!lastFinishedAt) return
+    fetchSequence()
+  }, [fetchSequence, lastFinishedAt])
+
+  const timestampsPath = useMemo(() => {
+    if (sequence?.status !== 'Segmented') return ''
+    return (
+      sequence.info?.cameras?.['00']?.timestamps ||
+      `result/${sequence.id}/image_00/timestamps.json`
+    )
+  }, [sequence])
+
+  useEffect(() => {
+    if (!timestampsPath) {
+      return
+    }
+
+    let isCancelled = false
+
+    Promise.resolve()
+      .then(() => {
+        if (!isCancelled) {
+          setIsLoadingTimestamps(true)
         }
-      }
-    } catch {
-      return
+        return fetch(getResourceUrl(timestampsPath))
+      })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error('Failed to load timestamps.json')
+        }
+        return response.json() as Promise<ITimestampEntry[]>
+      })
+      .then((entries) => {
+        if (!isCancelled && Array.isArray(entries)) {
+          setTimestamps(entries)
+        }
+      })
+      .catch(() => {
+        if (!isCancelled) {
+          setTimestamps([])
+        }
+      })
+      .finally(() => {
+        if (!isCancelled) {
+          setIsLoadingTimestamps(false)
+        }
+      })
+
+    return () => {
+      isCancelled = true
     }
-  }, [sequenceId])
+  }, [timestampsPath])
 
-  useEffect(() => {
-    void Promise.resolve().then(fetchFrames)
-  }, [fetchFrames])
-
-  useEffect(() => {
-    void Promise.resolve().then(fetchSequenceStatus)
-  }, [fetchSequenceStatus])
-
-  useEffect(() => {
-    if (sequenceStatus !== 'Processing') {
-      return
-    }
-    const intervalId = window.setInterval(() => {
-      fetchFrames()
-      void fetchSequenceStatus()
-    }, 5000)
-    return () => window.clearInterval(intervalId)
-  }, [fetchFrames, fetchSequenceStatus, sequenceStatus])
-
-  const handleRetryFetchFrames = useCallback(() => {
-    setIsLoading(true)
-    fetchFrames()
-  }, [fetchFrames])
-
-  const selectedFrame = useMemo(
-    () => frames.find((frame) => frame.frameIndex === selectedFrameIndex) ?? frames[0],
-    [frames, selectedFrameIndex],
-  )
-
-  const currentPageFrames = useMemo(
-    () => frames.slice((framePage - 1) * FRAME_PAGE_SIZE, framePage * FRAME_PAGE_SIZE),
-    [framePage, frames],
-  )
-
-  const totalPageCount = useMemo(
-    () => Math.max(1, Math.ceil(frames.length / FRAME_PAGE_SIZE)),
-    [frames.length],
-  )
-
-  const handleFrameViewModeChange = useCallback((event: MouseEvent<HTMLButtonElement>) => {
-    setFrameViewMode(event.currentTarget.value as FrameViewMode)
+  const handleSegmentSubmitted = useCallback(() => {
+    setSequence((current) => (current ? { ...current, status: 'Processing' } : current))
   }, [])
 
-  const advanceFrame = useCallback(() => {
-    const nextFrameIndex = (selectedFrameIndex + 1) % frames.length
-    setSelectedFrameIndex(nextFrameIndex)
-    setFramePage(Math.floor(nextFrameIndex / FRAME_PAGE_SIZE) + 1)
-  }, [frames.length, selectedFrameIndex])
-
-  const handleTogglePlayback = useCallback(() => {
-    setIsPlaying((currentlyPlaying) => !currentlyPlaying)
-  }, [])
-
-  useEffect(() => {
-    if (!isPlaying || frames.length < 2) {
-      return
-    }
-
-    const intervalId = window.setInterval(advanceFrame, PLAYBACK_INTERVAL_MS)
-    return () => window.clearInterval(intervalId)
-  }, [advanceFrame, frames.length, isPlaying])
-
-  const handleSelectFrame = useCallback((event: MouseEvent<HTMLButtonElement>) => {
-    const frameIndex = Number(event.currentTarget.dataset.frameIndex)
-
-    if (Number.isInteger(frameIndex) && frameIndex >= 0) {
-      setSelectedFrameIndex(frameIndex)
-      setFramePage(Math.floor(frameIndex / FRAME_PAGE_SIZE) + 1)
-    }
-  }, [])
-
-  const handlePageChange = useCallback((event: MouseEvent<HTMLButtonElement>) => {
-    const nextPage = Number(event.currentTarget.value)
-
-    if (Number.isInteger(nextPage) && nextPage >= 1 && nextPage <= totalPageCount) {
-      setFramePage(nextPage)
-      setSelectedFrameIndex((nextPage - 1) * FRAME_PAGE_SIZE)
-    }
-  }, [totalPageCount])
+  const activeEntry = useMemo(
+    () => (timestampsPath ? findClosestTimestampEntry(timestamps, currentTime) : null),
+    [currentTime, timestamps, timestampsPath],
+  )
 
   return (
-    <main className="mx-auto max-w-375 space-y-5 px-4 py-5 sm:px-7 sm:py-7 xl:px-10">
-      {isLoading ? (
-        <section aria-live="polite" className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center text-sm text-slate-500">
-          Loading sequence frames…
-        </section>
-      ) : fetchError ? (
-        <section aria-live="polite" className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
-          <h1 className="text-lg font-semibold text-slate-800">Could not load sequence frames</h1>
-          <p className="mt-2 text-sm text-slate-500">{fetchError}</p>
-          <button className="mt-5 cursor-pointer text-sm font-medium text-cyan-700 hover:text-cyan-800" onClick={handleRetryFetchFrames} type="button">Try again</button>
-        </section>
-      ) : sequence && selectedFrame ? (
-        <>
-          <SequenceMetadataSection sequence={sequence} />
-          <FrameViewerSection
-            frame={selectedFrame}
-            isPlaying={isPlaying}
-            onTogglePlayback={handleTogglePlayback}
-            onViewModeChange={handleFrameViewModeChange}
-            sequence={sequence}
-            viewMode={frameViewMode}
-          />
-          <FrameGridSection
-            currentPage={framePage}
-            frames={currentPageFrames}
-            onPageChange={handlePageChange}
-            onSelectFrame={handleSelectFrame}
-            scene={sequence.scene ?? 'city'}
-            selectedFrameIndex={selectedFrame.frameIndex}
-            totalFrameCount={frames.length}
-            totalPageCount={totalPageCount}
-          />
-        </>
-      ) : (
-        <section className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
-          <h1 className="text-lg font-semibold text-slate-800">Sequence not found</h1>
-          <p className="mt-2 text-sm text-slate-500">No frames were found for this sequence.</p>
-          <Link className="mt-5 inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-cyan-700 hover:text-cyan-800" to="/">
-            <ArrowLeft className="size-4" /> Return to sequence library
-          </Link>
-        </section>
-      )}
-    </main>
+    <div className="min-w-0 flex-1">
+      <main className="mx-auto max-w-[1440px] space-y-6 p-4 pb-40 sm:p-6 sm:pb-36 lg:p-8 lg:pb-36">
+        {isLoading ? (
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-sm text-slate-500">
+            Loading sequence...
+          </div>
+        ) : fetchError || !sequence ? (
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-8">
+            <Link
+              className="mb-3 inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-500 hover:text-cyan-700"
+              to="/"
+            >
+              <ArrowLeft className="size-3.5" /> All sequences
+            </Link>
+            <p className="text-sm text-red-600">{fetchError || 'Sequence not found'}</p>
+          </div>
+        ) : (
+          <>
+            <SequenceMetadataSection
+              onSegmentSubmitted={handleSegmentSubmitted}
+              sequence={sequence}
+            />
+            <MultiCameraPlayerSection
+              currentTime={currentTime}
+              key={sequence.id}
+              onTimeChange={setCurrentTime}
+              sequence={sequence}
+            />
+            <FrameDetailSection
+              activeEntry={activeEntry}
+              isLoadingTimestamps={isLoadingTimestamps}
+              isSegmented={sequence.status === 'Segmented'}
+              sequence={sequence}
+            />
+          </>
+        )}
+      </main>
+    </div>
   )
 }
 

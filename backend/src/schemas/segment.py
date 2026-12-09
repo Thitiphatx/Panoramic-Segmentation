@@ -1,35 +1,5 @@
-from pydantic import BaseModel, Field
-
-from src.schemas.frame import GPSCoordinates
-
-
-class ClassCoverage(BaseModel):
-    class_id: int
-    class_name: str
-    pixel_count: int
-    percentage: float
-
-
-class SegmentResult(BaseModel):
-    frame_id: str | None = None
-    gps: GPSCoordinates | None = None
-    image: str
-    mask: str
-    width: int
-    height: int
-    classes: list[ClassCoverage]
-    inference_time_ms: float
-
-
-class UploadedGPS(BaseModel):
-    latitude: float | None = Field(default=None, ge=-90, le=90)
-    longitude: float | None = Field(default=None, ge=-180, le=180)
-    altitude: float | None = None
-
-
-class SegmentRequest(BaseModel):
-    model_id: str
-    sequence_id: str
+from dataclasses import dataclass
+from pydantic import BaseModel
 
 
 class SegmentModel(BaseModel):
@@ -39,3 +9,16 @@ class SegmentModel(BaseModel):
 
 class SegmentModelList(BaseModel):
     models: list[SegmentModel]
+    
+    
+@dataclass(frozen=True)
+class CameraSpec:
+    camera_id: str
+    raw_folder: str
+    needs_undistort: bool    
+    
+CAMERAS: tuple[CameraSpec, ...] = (
+    CameraSpec(camera_id="00", raw_folder="data_rect", needs_undistort=False),
+    CameraSpec(camera_id="02", raw_folder="data_rgb", needs_undistort=True),
+    CameraSpec(camera_id="03", raw_folder="data_rgb", needs_undistort=True),
+)

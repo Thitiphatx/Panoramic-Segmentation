@@ -1,103 +1,59 @@
-# Backend Design
+# Backend API
 
-The backend will serve the React app and run SegFormer inference. Keep HTTP
-handling, KITTI-360 file access, and model execution in separate modules so each
-part can be changed independently.
+The backend provides the FastAPI REST and WebSocket API plus an HTTP `Range`-capable proxy for streaming raw/result videos, preview images, and `timestamps.json` from MinIO/S3. Heavy processing (video encoding, undistortion, and SegFormer inference) runs asynchronously in `worker/`.
 
-## Proposed source layout
+## Source Layout
 
 ```text
 backend/
 ├── pyproject.toml
 ├── README.md
 └── src/
-    ├── __init__.py                 # Package entry point
-    ├── main.py                     # FastAPI app and lifespan setup
+    ├── __init__.py
+    ├── main.py                      # FastAPI app, lifespan DB init, CORS, uvicorn entry point
+    ├── dependencies.py              # FastAPI dependency factories
     ├── api/
-    │   ├── router.py               # Mounts route groups under /api
+    │   ├── router.py                # Mounts all route controllers
     │   └── routes/
-    │       ├── health.py            # Health/readiness endpoints
-    │       ├── sequences.py         # Browse available KITTI-360 sequences/frames
-    │       ├── frame.py            # Frame metadata and frame job submission
-    │       ├── jobs.py              # Job listing and cancellation
-    │       └── segment.py           # Model listing and sequence job submission
+    │       ├── job_controller.py    # GET/POST/DELETE /api/job and WS /api/job/ws
+    │       ├── resource_controller.py # GET /resource/{object_path} with byte-range streaming
+    │       ├── segment_controller.py  # GET /api/segment/models
+    │       └── sequence_controller.py # GET /api/sequence and /api/sequence/{sequence_id}
     ├── core/
-    │   ├── config.py                # Dataset/model paths and environment settings
-    │   └── errors.py                # Shared API errors
+    │   ├── config.py                # App-level reusable settings (CORS, S3 bucket, models)
+    │   ├── database.py              # SQLAlchemy/SQLModel engine, session provider, init_db()
+    │   ├── minio.py                 # Cached MinIO client factory
+    │   └── redis.py                 # Cached Redis client factory
+    ├── models/
+    │   └── sequence.py              # SQLModel Sequence table
     ├── schemas/
-    │   ├── frame.py                 # Frame, GPS, and pose response models
-    │   └── segment.py              # Segment request/model/result schemas
+    │   ├── core.py                  # Shared ApiResponse[T] envelope
+    │   ├── job.py                   # JobResponse, JobList, JobCreatedResponse, RequestPostJob
+    │   ├── segment.py               # SegmentModel, SegmentModelList
+    │   └── sequence.py              # SequenceResponse, SequenceInfo, SequenceCameraInfo
     ├── services/
-    │   ├── kitti360.py              # Resolve image and synchronized OXTS files
-    │   └── segment.py              # Inference service
-    ├── inference/
-    │   ├── segformer.py             # Load B0 once and run predictions
-    │   ├── preprocessing.py         # Convert input images to model tensors
-    │   └── postprocessing.py        # Color masks and calculate class coverage
+    │   ├── job_service.py           # Redis job creation, listing, stale cleanup, cancellation
+    │   ├── sequence_service.py      # Postgres sequence queries and response mapping
+    │   └── storage_service.py       # Read-only S3/MinIO stat and object streaming
     └── utils/
-        └── images.py                # PNG encoding and image helpers
+        └── paths.py                 # Bucket-relative normalization and path validation
 ```
-
-## Data and model paths
-
-Use environment variables so the backend can find local files without copying
-large datasets or weights into its package:
-
-- `KITTI360_DATASET`: defaults to `../datasets/KITTI-360` from the repository
-  root. This project currently stores images under `data_images/`, labels under
-  `data_2d_semantics/`, and synchronized GPS/IMU files under `data_poses_oxt/`.
-- `SEGFORMER_MODEL_DIR`: defaults to
-  `../training/models/segformer-finetuned-cityscapes-1024-1024/b0`.
-
-The dataset service pairs each rectified image at
-`data_images/<sequence>/image_<camera>/data_rect/<frame>.png` with the matching
-`data_poses_oxt/<sequence>/oxts/data/<frame>.txt`. It reads latitude, longitude,
-and altitude from the synchronized OXTS record. The inference engine receives
-the image; GPS is returned as associated metadata and is not fed into SegFormer.
-
-## API shape
-
-- `GET /health`: service status.
-- `GET /api/sequence`: available sequence names.
-- `GET /api/sequence/{sequence_id}`: ordered frames for a sequence.
-- `GET /api/sequence/{sequence_id}/frame/{frame_id}`: frame metadata and GPS.
-- `POST /api/sync-storage`: start a storage sync and return its `sync_id` immediately.
-- `GET /api/sync-storage/{sync_id}`: read sync progress; `GET /api/sync-storage`
-  returns the currently active sync, if any.
-- `POST /api/sync-storage/{sync_id}/cancel`: cancel a queued or running sync.
-- `POST /api/sequence/{sequence_id}/frame/{frame_id}/segment`: submit a frame job.
-- `GET /api/job`: list jobs; `DELETE /api/job/{job_id}`: cancel a job.
-- `GET /api/segment/models`: available models (`SegmentModelList`).
-- `POST /api/segment/segment`: submit a sequence segment job with
-  `model_id` and `sequence_id`.
-
-Segment submission creates a pending Redis job with the requested model and
-sequence IDs. The worker consumes it, records progress in Redis, and stores
-segmented frame artifacts and class coverage in PostgreSQL and MinIO. Legacy
-synchronous inference routes have been removed.
-
-Successful API responses use the shared envelope shape
-`{"success": true, "data": ..., "error": null}`. Response payloads use typed
-Pydantic schemas, including `SegmentModelList`, `FrameDetail`, and `JobList`.
 
 ## Run the API
 
-From this directory, run `uv sync` and then `uv run uvicorn src.main:app --reload`.
-The API docs are available at `/docs`. Set `CORS_ORIGINS` to a comma-separated
-list of frontend origins when the frontend is not on `http://localhost:5173`.
-`MAX_UPLOAD_BYTES` controls the upload limit (20 MiB by default).
+From `backend/`, run:
 
-Storage sync uses its own Redis queue (`storage_sync:queue`) and worker thread,
-started automatically with the API. Segment jobs use the separate `job_queue`
-and are processed by the `worker` service in Docker Compose.
-Set `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` to match the Redis server;
-set `REDIS_USERNAME` as well when the server uses ACL authentication. The
-Compose Redis service uses the default ACL user and the `REDIS_PASSWORD` value
-from the Compose environment (or `redis-dev-password` when unset).
-Frame GPS metadata includes latitude, longitude, altitude, and OXTS motion and
-receiver fields. The address field is left empty; storage sync does not perform
-reverse geocoding.
+```bash
+uv sync
+uv run fastapi dev src/main.py --host 0.0.0.0 --port 8000
+```
 
-The frame and model discovery routes are implemented. Job listing and
-cancellation use Redis job hashes; cancellation of an active sequence takes
-effect between frames.
+The interactive API docs are available at `/docs` and health checks at `/` or `/health`.
+
+## Environment Variables
+
+- `CORS_ORIGINS`: comma-separated allowed origins (default `http://localhost:5173`).
+- `S3_BUCKET`: MinIO/S3 bucket name (default `pano-segment`).
+- `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_USE_SSL`: MinIO/S3 client settings.
+- `REDIS_HOST`, `REDIS_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`: Redis connection settings.
+- `DATABASE_URL` or `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: PostgreSQL connection settings.
